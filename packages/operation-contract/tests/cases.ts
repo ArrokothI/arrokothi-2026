@@ -520,11 +520,13 @@ export const M_ROWS: Readonly<Record<string, string>> = {
 // -- Kernel families -------------------------------------------------------------------------------------
 
 export const O_ROWS = ["live-object", "non-canonical", "invalid-utf8", "depth-33", "65537-scalars", "over-1-mib", "missing"];
+// K2.2b (owner choice B-01, Q4): the test admission and its hook are gone, so no row counts hook calls; a
+// revision retired inside the one contract check, before it answers, is `retired-in-check`.
 export const R_REF_ROWS: Readonly<Record<string, string>> = {
-  "unknown-operation": "3 refused unknown_operation hooks=0 adapter=0",
-  "unknown-revision": "3 refused unknown_revision hooks=0 adapter=0",
-  "retired-before": "3 refused retired_revision hooks=0 adapter=0",
-  "retired-in-hook": "3 refused retired_revision hooks=1 adapter=0",
+  "unknown-operation": "3 refused unknown_operation adapter=0",
+  "unknown-revision": "3 refused unknown_revision adapter=0",
+  "retired-before": "3 refused retired_revision adapter=0",
+  "retired-in-check": "3 refused retired_revision adapter=0",
 };
 export const R_DIAG_ROWS: Readonly<Record<string, string>> = {
   "S15-leaf": `3 refused invalid_input ${issue("type", "/c".repeat(15))}`,
@@ -536,10 +538,13 @@ export const R_DIAG_ROWS: Readonly<Record<string, string>> = {
   "4095-extras": `3 refused invalid_input ${issue("additionalProperties", "/x0000")}`,
   "12-levels": `3 refused invalid_input ${issue("type", "/c".repeat(12))}`,
 };
-export const R_Q6_ROWS = ["cancel-in-check-1", "cancel-in-hook", "second-call", "permissive-r2", "unscoped-caller", "port-reentry"];
+// K2.2b: `cancel-in-hook` retired with the hook; `cancel-in-check-1` is the cancellation inside the one check.
+export const R_Q6_ROWS = ["cancel-in-check-1", "second-call", "permissive-r2", "unscoped-caller", "port-reentry"];
+// K2.2b: check 2 is dropped (owner choice B-01, Q4), so its two rows are retired; the contract-field accessor and
+// a revoked Proxy are unusable first answers too (DB01-CHK-04).
 export const U_ROWS = [
   "check-1-throws", "answer-null", "answer-proxy", "unknown-verdict", "valid-without-contract", "contract-not-text", "contract-lone-surrogate",
-  "nine-issues", "issue-513-scalars", "issues-not-array", "verdict-accessor", "check-2-throws", "check-2-other-contract",
+  "nine-issues", "issue-513-scalars", "issues-not-array", "verdict-accessor", "contract-accessor", "answer-revoked-proxy",
 ];
 export const B_ROWS = [
   "B-1a", "B-1b", "B-1c", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "B-11", "B-12",
@@ -640,7 +645,7 @@ export function expectedRows(): { readonly rows: Record<string, string>; readonl
   for (const [name, observation] of Object.entries(M_ROWS)) add(caseId("M", name, "none", "mcp", "fixed"), observation);
 
   // Kernel families (boundary 2, 3, 4 and the positive control).
-  for (const name of O_ROWS) add(caseId("O", name, "none", "custom", "fixed"), "2 outcome-refused checks=0 hooks=0 adapter=0");
+  for (const name of O_ROWS) add(caseId("O", name, "none", "custom", "fixed"), "2 outcome-refused checks=0 adapter=0");
   for (const [name, observation] of Object.entries(R_REF_ROWS)) add(caseId("R-REF", name, "none", "custom", "fixed"), observation);
   for (const [name, observation] of Object.entries(R_DIAG_ROWS)) add(caseId("R-DIAG", name, "none", "custom", "fixed"), observation);
   for (const name of R_Q6_ROWS) add(caseId("R-Q6", name, "none", "custom", "fixed"), "3 as-designed");
