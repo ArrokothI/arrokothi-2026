@@ -18,10 +18,15 @@
 - **Branch:** `claude/k2.2b`. Base B `b251dfeac82863c7dba640b1aa0d8fa955755630` (main after PR #82). The
   branch holds design B-01 (`872950b5`), the check (`769ecd5e`) and owner choice B-01 (`8f1609cc`), then
   the committed case manifest `341e34f2` (DB01-CHK-03: every row's setup, controls, expected answers and
-  state changes, before any runner), then payload C `d51b13243e4335e99292be108bcec1052a0fa58c`.
+  state changes, before any runner), then payload C `f807d5577f1ffdfdff7c614aaff4b6e002aaf089`: the build
+  `d51b1324`; `b2857741`, the first H; and `f807d557`, which fixes the two checks Packet verify run
+  [`48858452895`](https://github.com/ArrokothI/arrokothi/actions/runs/48858452895) failed at `d51b1324`
+  (deviation 1). C therefore holds the first versions of this report and the 007 row, and H replaces
+  both. No review verdict on the first candidate is recorded.
 - **Candidate H:** the commit containing this report. C..H changes exactly the spec's administrative
   allowlist: this report and the 007 row.
-- **Push:** C and H are pushed together after the owner's approval; H's SHA goes in the external handoff.
+- **Push:** the first candidate was pushed on 2026-12-11 with the owner's approval; C and H are pushed
+  after the owner approves again, and H's SHA goes in the external handoff.
 
 ## Changes (B..C)
 
@@ -119,6 +124,26 @@ adapter are unchanged. No Driver, Runtime or deployment change. The Kernel packa
 | `effects-surface.test.ts` construction probe and import graph | A stale admission and policy rules offered and never read; the graph follows `effect-mode.ts` and `admission.ts`. Checks 1–4 unchanged. |
 | `contract-oracle.test.ts` K2.2a classes naming check 1 and the hook | The sole check's classes. |
 
+## Deviations and gaps found by CI
+
+1. **Packet verify run `48858452895` at the first candidate `d51b1324` passed 20 of 22 checks and failed two.**
+   Neither failure was a product or test failure: `repository-tests` ran 5,823 tests with 0 failed, and
+   every other check passed, the kernel sweeps, race search and value-cost checks included. I had not run
+   either check locally.
+   - **`repository-tests`: catalog invalid.** The verify tool credits each test to the file whose code
+     calls `test()` (K2.2a's deviation 1 met the same rule). The four family runners and the ablation runner
+     delegated registration to `admission-family.ts`, which is outside the script's globs, so the runners
+     reported "no result" and the helper was unselected. Fix: `admission-family.ts` now returns the cases
+     (`familyCases`) and registers nothing; each runner calls `test(name, run)` itself. The tests, their
+     names and the executed-set guards are unchanged (226 of 226).
+   - **`registered-mutants`: one mutant not applicable** (355 killed, 1 `not_applicable`). The anchor of
+     `oracle.disable-attemptAnswer` in `mutations.json` was the body of `CHECKS.attemptAnswer` before this
+     packet added the four facade controls' answers to it (`sweep/fault-oracle.ts`), so it matched nothing.
+     My recount checked the probes' test counts and killer names but not the mutation anchors. Fix: the
+     anchor is the current body, and the mutant's content-keyed ID is recomputed with the tool's
+     `mutation_key` (`mutation-a6182d4b…` → `mutation-16048c89…`). The case, its probe and its killer are
+     unchanged.
+
 ## Design precision and deviations
 
 Implemented as designed, with these choices the design left open (no change of meaning; 002 states each):
@@ -157,40 +182,51 @@ check 2). No owner decision was found unimplementable.
 
 ## Validation and interpretation
 
-- **Verification command.** `gh workflow run packet-verify.yml --ref claude/k2.2b -f revision=d51b13243e4335e99292be108bcec1052a0fa58c
+- **Verification command.** `gh workflow run packet-verify.yml --ref claude/k2.2b -f revision=f807d5577f1ffdfdff7c614aaff4b6e002aaf089
   -f spec=docs/development/work/K2.2/verification-b.json`, dispatched after the push; its run ID is in the
   owner handoff and its result is not claimed here. The spec keeps K2.2a's checks, drops
   `contract-ablation.test.ts` from `k22a-contract-tests`, adds `k22b-admission-tests` (the five admission
   runners, the surface test, the fault oracle and the two architecture files), and raises the
-  `repository-tests` floor to 5,823.
-- **Local runs** (Darwin arm64, Node v26.10.0, npm 11.19.1, Python 3). The guarded operations ran in this
-  checkout made pristine as in K2.2a, by moving four ignored leftovers (`.env`, an archived `work/K1.1/`,
-  two TOOLS-02 review logs) and an empty `.claude/worktrees/` out of the tree; all were restored.
-  - At C: `corpus` `mappings_complete` (1,549 origins, 621 counterexamples, 26 families, 74 suite targets,
-    register 1,215 entries, no pending origin). `regenerate --write` at the previous amend of C wrote the
-    table committed in C (above). Its first run, at the first C, refused "register entries differ from
+  `repository-tests` floor to 5,823. Run `48858452895` at the first candidate: deviation 1.
+- **Local runs at C** for the two checks that failed: the `repository-tests` catalog through the tool's
+  own `catalog_run` is valid (244 files, none refused or unselected, summary consistent, 5,822 leaves
+  passed); the re-anchored mutant applies exactly once, `oracle-probe.mjs attemptAnswer` passes on C
+  (exit 0) and is killed with it applied (exit 17, by "an attempt scenario whose uninjected call answers
+  otherwise is a violation"); the five admission runners 226/226; `npm run typecheck` exit 0;
+  `corpus` `mappings_complete` in the pristine checkout (1,549 origins, 621 counterexamples, 26 families,
+  415 members, 74 suite targets, 23 preserved).
+- **Local runs at the first candidate**, whose tree differs from C only in the five admission runner
+  files, `admission-family.ts` and `mutations.json` (Darwin arm64, Node v26.10.0, npm 11.19.1, Python 3).
+  The guarded operations, there and at C, ran in this checkout made pristine as in K2.2a, by moving four
+  ignored leftovers (`.env`, an archived `work/K1.1/`, two TOOLS-02 review logs) and an empty
+  `.claude/worktrees/` out of the tree; all were restored.
+  - `corpus` `mappings_complete` (1,549 origins, 621 counterexamples, 26 families, 74 suite targets,
+    register 1,215 entries, no pending origin). `regenerate --write` at an earlier amend of the first candidate
+    wrote the table committed there (above). Its first run, before that amend, refused "register entries differ from
     the recomputed matches": the four new oracle tests matched V-ENV and had no entry. That was the only
-    difference (no stale key, no changed claim), and C now holds the four entries.
-  - At C's tree: `inventory` `provenance_verified` and `coverage` `coverage_reported` (run at the first
-    C, whose tree differs from C only in `adoption.json`); the spec's `k21-effect-tests` 83/83,
+    difference (no stale key, no changed claim), and the candidate holds the four entries.
+  - `inventory` `provenance_verified` and `coverage` `coverage_reported` (run before the `adoption.json`
+    amend); the spec's `k21-effect-tests` 83/83,
     `k22a-contract-tests` 363/363 and `k22b-admission-tests` 849/849; tool tests 777 OK; refusal census
     358/358; oracle census 35/35; example tests 18/18; `npm run typecheck` and
     `npm run check:builder-docs` (75 Markdown files, 2,525 links/anchors), each exit 0.
-  - `npm test` at a tree that differs from C only in the post-install witness (one test) and the fixture
-    files: 5,822 of 5,822, 0 failed, skipped, cancelled or todo.
-  - `npm run test:kernel-sweeps` on C's Kernel and sweep files: exit inventory 63/63; fault sweep 100
+  - `npm test` at a tree that differs from the first candidate only in the post-install witness (one test)
+    and the fixture files: 5,822 of 5,822, 0 failed, skipped, cancelled or todo.
+  - `npm run test:kernel-sweeps` on the Kernel and sweep files, which C does not change: exit inventory
+    63/63; fault sweep 100
     scenarios, 24,135 runs, 0 violations (23 intercepted operations; K2.2a had 25, before its second
     check and the hook were dropped); poison sweep over 78 Kernel test files, 2,663 tests in each of the
     four modes, 0 zone firings.
   - The probe fixtures' counts and killers were recounted with the assertion reporter, as the probes
     count them: the changes are the ones listed above, and every killer still exists.
-  - `git diff --quiet d51b1324 b251dfea -- tests/conformance/k0 tests/conformance/k0-candidate
+  - `git diff --quiet f807d557 b251dfea -- tests/conformance/k0 tests/conformance/k0-candidate
     tests/fixtures/k0 packages/sdk packages/core scripts tests/tooling examples tests/archive tsconfig.json
     package.json package-lock.json` exits 0; the Kernel package declares no dependency.
-- **Not run locally:** the mutation checks (registered, refusal-guard and value-cost mutants), the race
-  search, the archive tests (they need the pinned evidence snapshot), and value-cost dimensions and
-  continuations (SDK capture, unchanged at B). Packet verify runs them. The probe fixtures they read were
-  recounted, above.
+- **Not run locally:** the mutation registries other than the re-anchored case, the race search, the
+  archive tests (they need the pinned evidence snapshot), and value-cost dimensions and continuations.
+  Run `48858452895` ran all of them at the first candidate: registered mutants 355 killed (the 356th is
+  deviation 1), refusal-guard and value-cost mutants `selected_cases_passed`, the race search, archive
+  tests 4/4 and both value-cost checks passed. No source they read changed in C.
 - **Claim limits.** The evidence is in-process and single-host. 017 L-46 to L-58 hold, L-47 and L-50 to
   L-52 unchanged. Nothing here claims settlement, evidence or retry (K2.3), durable or cross-process
   dispatch ownership (K3), remote policy, delegation (K4), multiple approvers or expiry, public Effects,
@@ -202,6 +238,6 @@ check 2). No owner decision was found unimplementable.
 ## Handoff
 
 - Ready for independent review (Codex GPT-6, release 02).
-- Base B `b251dfeac82863c7dba640b1aa0d8fa955755630`; C `d51b13243e4335e99292be108bcec1052a0fa58c`; H is the commit containing this report;
+- Base B `b251dfeac82863c7dba640b1aa0d8fa955755630`; C `f807d5577f1ffdfdff7c614aaff4b6e002aaf089`; H is the commit containing this report;
   the verified push SHA and the CI run ID go in the external handoff.
 - No self-acceptance; the successor release stays with the owner.
