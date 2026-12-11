@@ -19,7 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MANIFEST } from "./admission-runs.ts";
-import { familyTests } from "./admission-family.ts";
+import { familyCases } from "./admission-family.ts";
 import { repositoryConfigPath } from "./zone-analysis.ts";
 
 const TESTS = dirname(fileURLToPath(import.meta.url));
@@ -187,4 +187,4 @@ test("each ablation names a manifest row of another runner", () => {
   for (const ablation of ABLATIONS) assert.ok(MANIFEST.rows[ablation.row] !== undefined && !ablation.row.startsWith("ABL"), ablation.id);
 });
 
-familyTests(RUNS, ["ABL-"]);
+for (const { name, run } of familyCases(RUNS, ["ABL-"])) test(name, run);

@@ -1875,9 +1875,9 @@
       "failure_exit": 17,
       "mutants": [
         {
-          "id": "mutation-a6182d4b8d7ddfcc9bdee7f74427ab5fc18819f913055b4dd66eed371cfe57ba",
+          "id": "mutation-16048c8985465ea11b83bcf9e4a5e00af6eb78557ad225e0836ada3cf3d9fee7",
           "path": "packages/kernel/tests/sweep/fault-oracle.ts",
-          "before": "attemptAnswer: (context: Context): boolean => {\n    const returned = context.reference.returned;\n    if (returned.kind !== \"ok\" || context.attemptAnswer === null) return false;\n    const answer = returned.value as { attempted: boolean; reason?: string };\n    return context.attemptAnswer === \"attempted\" ? answer.attempted === true : answer.attempted === false && answer.reason === context.attemptAnswer;\n  }",
+          "before": "attemptAnswer: (context: Context): boolean => {\n    const returned = context.reference.returned;\n    if (returned.kind !== \"ok\" || context.attemptAnswer === null) return false;\n    // K2.2b: the four facade controls declare their answers too.\n    if (context.control === \"decideConsent\") return (returned.value as { consent?: { decision?: string } }).consent?.decision === context.attemptAnswer;\n    if (context.control === \"withdrawEffect\") return context.attemptAnswer === \"withdrawn\" && (returned.value as { withdrawn?: boolean }).withdrawn === true;\n    if (context.control === \"addPolicyRule\") return context.attemptAnswer === \"changed\" && (returned.value as { changed?: boolean }).changed === true;\n    if (context.control === \"claimDispatch\") return context.attemptAnswer === \"claimed\" && typeof (returned.value as { epoch?: unknown }).epoch === \"number\";\n    const answer = returned.value as { attempted: boolean; reason?: string };\n    return context.attemptAnswer === \"attempted\" ? answer.attempted === true : answer.attempted === false && answer.reason === context.attemptAnswer;\n  }",
           "after": "attemptAnswer: () => true",
           "name": "oracle.disable-attemptAnswer",
           "operator": "remove-check"
