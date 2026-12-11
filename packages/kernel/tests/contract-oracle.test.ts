@@ -16,32 +16,35 @@ import { checkContext, classify, sourceModel, type Attempt, type Context, type S
 const TESTS = dirname(fileURLToPath(import.meta.url));
 const MODEL = sourceModel(resolve(TESTS, "../src/coordinator.ts"));
 
-/** The decision classes each K2.2a scenario reaches on clean code (the sweep's own record). */
+/**
+ * The decision classes each K2.2a scenario reaches on clean code (the sweep's own record). K2.2b: one
+ * contract check and no test admission (design B-01 §1.2), so the classes name the sole check.
+ */
 const K22A_CLASSES: Record<string, readonly string[]> = {
   "K2.2a attempt: refused, the input fails its contract": [
     "completed",
-    "contract check 1 faulted before its call: contract_unavailable, nothing recorded",
-    "contract check 1's answer could not be read: contract_unavailable, nothing recorded",
+    "the contract check faulted before its call: contract_unavailable, nothing recorded",
+    "the contract check's answer could not be read: contract_unavailable, nothing recorded",
     "the key could not be read: unknown_effect, nothing recorded",
-    "threw after contract check 1, before the admission",
-    "threw before the admission: the no-call state",
+    "threw after the contract check, before the admission was recorded",
+    "threw before the contract check: the no-call state",
   ],
   "K2.2a attempt: refused, an unknown operation": [
     "completed",
-    "contract check 1 faulted before its call: contract_unavailable, nothing recorded",
-    "contract check 1's answer could not be read: contract_unavailable, nothing recorded",
+    "the contract check faulted before its call: contract_unavailable, nothing recorded",
+    "the contract check's answer could not be read: contract_unavailable, nothing recorded",
     "the key could not be read: unknown_effect, nothing recorded",
-    "threw after contract check 1, before the admission",
-    "threw before the admission: the no-call state",
+    "threw after the contract check, before the admission was recorded",
+    "threw before the contract check: the no-call state",
   ],
   "K2.2a attempt: an unusable contract answer": [
     "a contained fault: the uninjected decision",
     "completed",
-    "contract check 1 faulted before its call: contract_unavailable, nothing recorded",
+    "the contract check faulted before its call: contract_unavailable, nothing recorded",
     "the key could not be read: unknown_effect, nothing recorded",
-    "threw before the admission: the no-call state",
+    "threw before the contract check: the no-call state",
   ],
-  "K2.2a attempt: answered from the recorded refusal": ["completed", "the key could not be read: unknown_effect, nothing recorded", "threw before the admission: the no-call state"],
+  "K2.2a attempt: answered from the recorded refusal": ["completed", "the key could not be read: unknown_effect, nothing recorded", "threw before the contract check: the no-call state"],
 };
 
 interface Report {

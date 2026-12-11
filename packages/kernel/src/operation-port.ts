@@ -2,7 +2,7 @@
  * K2.2a: the operation-contract port (design A-01 §1.1, unchanged in designs A-02 and A-03).
  *
  * Internal: `index.ts` re-exports nothing from this module, and only the internal test factory
- * (`test-admission.ts`) installs a port. The Kernel package keeps zero dependencies: the catalog that
+ * (`effect-mode.ts`) installs a port. The Kernel package keeps zero dependencies: the catalog that
  * implements the port (`@arrokothi/operation-contract`) satisfies it structurally, and only tests wire
  * the two, as K2.1's tests wire the adapter.
  *

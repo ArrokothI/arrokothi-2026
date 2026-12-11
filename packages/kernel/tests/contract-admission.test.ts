@@ -2,10 +2,13 @@
  * K2.2a, the Kernel scope of the case manifest (design A-03 §5 as amended by addendum 01): boundary 2
  * (family O), boundary 3 (R-REF, R-INPUT, R-DIAG, R-Q6), boundary 4 (U), the binding family B, the
  * positive controls P and MCP item 8 (M8). Each row runs through `attemptEffect` on a coordinator from
- * the internal test factory with a real catalog behind the operation-contract port, counting the port,
- * test-admission and adapter calls. The last test is the executed-set guard for this scope.
+ * the internal test factory with a real catalog behind the operation-contract port, counting the port
+ * and adapter calls. The last test is the executed-set guard for this scope.
  *
- * Each B row is its own test, so the check-2 ablation (`contract-ablation.test.ts`) can run B-9 alone.
+ * K2.2b (design B-01 §1.2, DB01-CHK-04): the test admission and contract check 2 are gone. A row that
+ * reaches the commit runs under production admission with a rule allowing its operation; the hook's
+ * retirement and cancellation witnesses moved inside the sole check, and the two check-2 answers were
+ * replaced by the contract-field accessor and the revoked Proxy.
  */
 
 import { test } from "node:test";
@@ -31,18 +34,18 @@ import {
 } from "../../operation-contract/tests/cases.ts";
 import { committed, recorder } from "../../operation-contract/tests/support.ts";
 import { accepted, caller, refused } from "./harness.ts";
-import { author, bytes, dispatchNext, effect, effectKernel, effectsOf, openExchange, submit, type EffectKernel, type KernelOptions, type Open } from "./effects-kit.ts";
+import { author, bytes, dispatchNext, effect, effectKernel, effectsOf, openExchange, rule, submit, type EffectKernel, type KernelOptions, type Open } from "./effects-kit.ts";
 import { attempt, attemptRowOf, B_RUNS, calls, catalogOf, OBJECT_SCHEMA, propose, refusalOf, text, utf8 } from "./contract-kit.ts";
 import type { OperationCatalog } from "@arrokothi/operation-contract";
 
 const { executed, record } = recorder();
 
 /**
- * Boundary 3's observation of one refused Effect: the answer, the one refusal row, zero hook and adapter
- * calls beyond `hooks`, a second call answered from the record with no port call, and the Effect no
- * longer pending. Anything else is appended to the observation.
+ * Boundary 3's observation of one refused Effect: the answer, the one refusal row, no adapter call, a
+ * second call answered from the record with no port call, and the Effect no longer pending. Anything
+ * else is appended to the observation.
  */
-function refusalObservation(env: EffectKernel, open: Open, effectId: string, hooks = 0): string {
+function refusalObservation(env: EffectKernel, open: Open, effectId: string): string {
   const before = calls(env);
   const answer = attempt(env, open, effectId);
   const after = calls(env);
@@ -56,8 +59,7 @@ function refusalObservation(env: EffectKernel, open: Open, effectId: string, hoo
   if (again.attempted || again.reason !== "refused" || calls(env).checked !== after.checked) problems.push("second call not answered from the record");
   if (env.effects.pendingEffects().some((key) => key.effectId === effectId)) problems.push("still pending");
   if (effectsOf(env, open.executionId).refusals.filter((candidate) => candidate.effectId === effectId).length !== 1) problems.push("not exactly one row");
-  const hooksMade = after.decided - before.decided;
-  return `3 refused ${row.verdict}${row.issues.length > 0 ? ` ${row.issues.join(" | ")}` : ""}${hooks >= 0 && hooksMade !== hooks ? ` hooks=${hooksMade}` : ""}${problems.length > 0 ? ` (${problems.join("; ")})` : ""}`;
+  return `3 refused ${row.verdict}${row.issues.length > 0 ? ` ${row.issues.join(" | ")}` : ""}${problems.length > 0 ? ` (${problems.join("; ")})` : ""}`;
 }
 
 // -- P and R-INPUT: every S instance at the row's first location ---------------------------------------
@@ -67,7 +69,7 @@ test("P and R-INPUT: each valid S instance is attempted once with the exact requ
     const location = template.locations[0] as Location;
     const catalog = catalogOf(["s.case", "1", placeSchema(location, json(template.schema))]);
     const contract = (catalog.inspect("s.case", "1") as { contract: string }).contract;
-    const env = effectKernel({ catalog });
+    const env = effectKernel({ catalog, rules: [rule("allow-s-case", "allow", "s.case")] });
     const open = openExchange(env);
     const instances = template.instances ?? [];
     const proposals = instances.map((instance) => effect(instance.name, { operation: "s.case", operationRevision: "1", input: bytes(placeInstance(location, json(instance.value))) }));
@@ -83,8 +85,7 @@ test("P and R-INPUT: each valid S instance is attempted once with the exact requ
         const exact =
           answer.attempted &&
           after.invoked === before.invoked + 1 &&
-          after.decided === before.decided + 1 &&
-          after.checked === before.checked + 2 &&
+          after.checked === before.checked + 1 &&
           env.spies.checked.at(-1)?.input === text(value) &&
           sent?.operation === "s.case" &&
           sent.operationRevision === "1" &&
@@ -106,20 +107,22 @@ test("P and R-INPUT: each valid S instance is attempted once with the exact requ
 
 // -- R-REF ------------------------------------------------------------------------------------------------
 
-test("R-REF: an unknown operation, an unknown revision, and a revision retired before or inside the hook", () => {
+test("R-REF: an unknown operation, an unknown revision, and a revision retired before or inside the check", () => {
   const object = { type: "object" };
   for (const name of Object.keys(R_REF_ROWS)) {
     const catalog = catalogOf(["r.op", "1", object]);
+    // K2.2b (DB01-CHK-04): the retirement happens inside the sole check, before its verdict returns.
     const options: KernelOptions =
-      name === "retired-in-hook"
+      name === "retired-in-check"
         ? {
             catalog,
-            decide: () => {
+            rules: [rule("allow-r-op", "allow", "r.op")],
+            check: (request, _spies, real) => {
               catalog.retire("r.op", "1");
-              return "admit";
+              return real(request);
             },
           }
-        : { catalog };
+        : { catalog, rules: [rule("allow-r-op", "allow", "r.op")] };
     const env = effectKernel(options);
     const open = openExchange(env);
     const overrides = name === "unknown-operation" ? { operation: "r.unknown", operationRevision: "1" } : name === "unknown-revision" ? { operation: "r.op", operationRevision: "9" } : { operation: "r.op", operationRevision: "1" };
@@ -133,7 +136,7 @@ test("R-REF: an unknown operation, an unknown revision, and a revision retired b
     record(
       caseId("R-REF", name, "none", "custom", "fixed"),
       !answer.attempted && answer.reason === "refused" && row !== undefined && permanent
-        ? `3 refused ${row.verdict} hooks=${env.spies.decided.length} adapter=${env.spies.invoked.length}`
+        ? `3 refused ${row.verdict} adapter=${env.spies.invoked.length}`
         : `3 differs ${JSON.stringify(answer)}`,
     );
   }
@@ -187,21 +190,6 @@ const R_Q6_RUNS: Readonly<Record<string, () => boolean>> = {
     const view = effectsOf(env, open.executionId);
     // Design A-01 §1.3: nothing is re-checked between the foreign calls; the commit's re-check
     // (K1.2-DEC-19) finds the Execution ended, so nothing is recorded and nothing is sent.
-    return !answer.attempted && answer.reason === "execution_ended" && view.refusals.length === 0 && view.attempts.length === 0 && env.spies.invoked.length === 0;
-  },
-  "cancel-in-hook": () => {
-    let openRef: Open | null = null;
-    const env = effectKernel({
-      decide: () => {
-        if (openRef !== null) accepted(env.kernel.cancelExecution(author, openRef.executionId));
-        return "admit";
-      },
-    });
-    const open = openExchange(env);
-    const [effectId] = propose(env, open, [effect("p0")]);
-    openRef = open;
-    const answer = attempt(env, open, effectId as string);
-    const view = effectsOf(env, open.executionId);
     return !answer.attempted && answer.reason === "execution_ended" && view.refusals.length === 0 && view.attempts.length === 0 && env.spies.invoked.length === 0;
   },
   "second-call": () => {
@@ -276,36 +264,37 @@ test("U: every unusable answer is contract_unavailable, records nothing and call
     "issue-513-scalars": () => ({ verdict: "invalid_input", contract: "c", issues: ["x".repeat(513)] }),
     "issues-not-array": () => ({ verdict: "invalid_input", contract: "c", issues: "type exact " }),
     "verdict-accessor": accessor,
-  };
-  const second: Readonly<Record<string, () => unknown>> = {
-    "check-2-throws": () => {
-      throw new Error("port failed at check 2");
+    // K2.2b (DB01-CHK-04): the contract field as an accessor, and a revoked Proxy; neither trap may run.
+    "contract-accessor": () => {
+      const answer = { verdict: "valid" };
+      Object.defineProperty(answer, "contract", { get: () => assert.fail("the contract accessor ran"), enumerable: true });
+      return answer;
     },
-    "check-2-other-contract": () => ({ verdict: "valid", contract: "sha256-other" }),
+    "answer-revoked-proxy": () => {
+      const { proxy, revoke } = Proxy.revocable({ verdict: "valid", contract: "c" }, {});
+      revoke();
+      return proxy;
+    },
   };
-  assert.deepEqual([...Object.keys(first), ...Object.keys(second)].sort(), [...U_ROWS].sort());
+  // K2.2b: check 2 is dropped (owner choice B-01, Q4); its two answers were retired with it.
+  assert.deepEqual(Object.keys(first).sort(), [...U_ROWS].sort());
   for (const name of U_ROWS) {
     let healthy = false;
-    let call = 0;
     const env = effectKernel({
       check: (request, _spies, real) => {
-        call += 1;
         if (healthy) return real(request);
-        const broken = first[name] ?? (call === 2 ? second[name] : undefined);
-        return broken === undefined ? real(request) : broken();
+        return (first[name] as () => unknown)();
       },
     });
     const open = openExchange(env);
     const [effectId] = propose(env, open, [effect("p0")]);
     const answer = attempt(env, open, effectId as string);
     const view = effectsOf(env, open.executionId);
-    const hooks = env.spies.decided.length;
     const unavailable = !answer.attempted && answer.reason === "contract_unavailable" && view.refusals.length === 0 && view.attempts.length === 0 && env.spies.invoked.length === 0;
-    const expectedHooks = Object.hasOwn(second, name) ? 1 : 0;
     healthy = true;
     const later = attempt(env, open, effectId as string);
     const admitted = later.attempted && env.spies.invoked.length === 1;
-    record(caseId("U", name, "none", "custom", "fixed"), unavailable && hooks === expectedHooks && admitted ? "4 contract_unavailable recorded=0 adapter=0" : `4 differs ${JSON.stringify({ answer, hooks, later })}`);
+    record(caseId("U", name, "none", "custom", "fixed"), unavailable && admitted ? "4 contract_unavailable recorded=0 adapter=0" : `4 differs ${JSON.stringify({ answer, later })}`);
   }
 });
 
@@ -331,8 +320,8 @@ test("O: an Effect input outside the core refuses the whole Outcome, beside a va
     const answer = submit(env, open, { effects: [effect("p0"), bad] });
     const view = effectsOf(env, open.executionId);
     const clean = !answer.ok && view.intents.length === 0 && env.effects.pendingEffects().length === 0;
-    const { checked, decided, invoked } = calls(env);
-    record(caseId("O", name, "none", "custom", "fixed"), clean ? `2 outcome-refused checks=${checked} hooks=${decided} adapter=${invoked}` : "2 accepted");
+    const { checked, invoked } = calls(env);
+    record(caseId("O", name, "none", "custom", "fixed"), clean ? `2 outcome-refused checks=${checked} adapter=${invoked}` : "2 accepted");
   }
 });
 

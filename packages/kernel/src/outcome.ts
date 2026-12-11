@@ -140,8 +140,11 @@ const AWAIT_FIELDS: readonly string[] = PrimordialObjectFreeze(["step", "wait"])
 const WAIT_FIELDS: readonly string[] = PrimordialObjectFreeze(["dependencies", "subscriptions", "deadline"]);
 const ALTERNATIVE_FIELDS: readonly string[] = PrimordialObjectFreeze(["eventIdentity", "kinds", "correlation"]);
 const SUBSCRIPTION_FIELDS: readonly string[] = PrimordialObjectFreeze(["subscriptionClass"]);
-/** Effect mode: the fields one Effect proposal may own (design 01 § The proposal). */
-const EFFECT_FIELDS: readonly string[] = PrimordialObjectFreeze(["proposalKey", "family", "operation", "operationRevision", "input"]);
+/**
+ * Effect mode: the fields one Effect proposal may own (design 01 § The proposal). K2.2b adds the two
+ * optional coordinates `account` and `resourceVersion` (owner choice B-01, Q2).
+ */
+const EFFECT_FIELDS: readonly string[] = PrimordialObjectFreeze(["proposalKey", "family", "operation", "operationRevision", "input", "account", "resourceVersion"]);
 /** Effect mode: an alternative is either a W-1 selector or exactly one same-Outcome Effect reference. */
 const EFFECT_ALTERNATIVE_FIELDS: readonly string[] = PrimordialObjectFreeze(["eventIdentity", "kinds", "correlation", "effect"]);
 /** Effect families communication owns; K2.1 refuses them by name (owner decision 2). */
@@ -193,6 +196,10 @@ export interface CapturedEffect {
   readonly operation: string;
   readonly operationRevision: string;
   readonly input: CanonicalValue;
+  /** K2.2b: the account the request names, or `null` when the proposal names none. Absent differs from any text. */
+  readonly account: string | null;
+  /** K2.2b: the resource version the request names, or `null`. Absent differs from any text. */
+  readonly resourceVersion: string | null;
 }
 
 /**
@@ -439,6 +446,10 @@ function refuseEffects(observed: unknown, issues: LocatedIssue[]): void {
  * names its `family`: `operation` is captured, the three families communication owns are refused by
  * name, anything else is an unsupported form. The three texts are identity text and `input` is one
  * value root, captured and measured on its own. A repeated proposal key is a duplicate.
+ *
+ * K2.2b (owner choice B-01, Q2): each element may also name `account` and `resourceVersion`, each
+ * optional identity text, observed once. An absent coordinate is `null`; a present one that is not
+ * identity text is malformed. The empty text is a value, distinct from absence.
  */
 function captureEffects(
   observed: unknown,
@@ -475,8 +486,11 @@ function captureEffects(
     const inputField = observeField(element, "input", `${label}.input`, issues);
     const rootIssues: LocatedIssue[] = [];
     const input = inputField.ok ? acceptRoot(inputField.observed, `${label}.input`, rootIssues) : null;
+    // K2.2b: the two optional coordinates, each observed once; absent is `null`, unusable is `undefined`.
+    const account = optionalText(element as object, "account", `${label}.account`, issues);
+    const resourceVersion = optionalText(element as object, "resourceVersion", `${label}.resourceVersion`, issues);
     refuseUnknownFields(element as object, EFFECT_FIELDS, label, issues);
-    if (!keyField.ok || !familyField.ok || !operationField.ok || !revisionField.ok || !inputField.ok) continue;
+    if (!keyField.ok || !familyField.ok || !operationField.ok || !revisionField.ok || !inputField.ok || account === undefined || resourceVersion === undefined) continue;
     const keyOk = acceptIdentityText(keyField.observed, `${label}.proposalKey`, issues);
     const family: unknown = familyField.observed;
     let familyOk = family === "operation";
@@ -511,10 +525,22 @@ function captureEffects(
         operation: operationField.observed as string,
         operationRevision: revisionField.observed as string,
         input,
+        account,
+        resourceVersion,
       }),
     );
   }
   return { effects, overCapacity: null };
+}
+
+/** K2.2b: whether any captured Effect names an account or a resource version. */
+function coordinatesPresent(effects: readonly CapturedEffect[]): boolean {
+  let present = false;
+  for (let index = 0; index < effects.length; index += 1) {
+    const effect = readAt(effects, index) as CapturedEffect;
+    if (effect.account !== null || effect.resourceVersion !== null) present = true;
+  }
+  return present;
 }
 
 /** Records a missing required field and answers `false`. */
@@ -919,6 +945,23 @@ export function captureOutcome(envelope: object, emissionLimit: number, deadline
     }
     appendOwn(identityParts, `${effects.length}`);
     appendOwn(identityParts, packIdentity(effectParts));
+    // K2.2b (DB01-CHK-01): the absence-preserving extension. The four-field packing above is base B's,
+    // unchanged, so an Outcome none of whose Effects names an account or a resource version packs
+    // byte-identically to base B. Only when some coordinate is present is one more part appended: every
+    // Effect's index, then for each coordinate a tag (`absent` or `present`) and its text, so absent
+    // differs from any text, the empty text included, and each coordinate stays with its own Effect.
+    if (coordinatesPresent(effects)) {
+      const coordinateParts: string[] = ["effect-coordinates"];
+      for (let index = 0; index < effects.length; index += 1) {
+        const effect = readAt(effects, index) as CapturedEffect;
+        appendOwn(coordinateParts, `${index}`);
+        appendOwn(coordinateParts, effect.account === null ? "absent" : "present");
+        appendOwn(coordinateParts, effect.account === null ? "" : effect.account);
+        appendOwn(coordinateParts, effect.resourceVersion === null ? "absent" : "present");
+        appendOwn(coordinateParts, effect.resourceVersion === null ? "" : effect.resourceVersion);
+      }
+      appendOwn(identityParts, packIdentity(coordinateParts));
+    }
   }
   const identity = packIdentity(identityParts);
   const outcome: CapturedOutcome = PrimordialObjectFreeze({

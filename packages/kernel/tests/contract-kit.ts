@@ -1,7 +1,8 @@
 /**
  * K2.2a Kernel-test helpers: catalogs, proposals and attempts over the K2.1 kit, and the B family's rows
- * (design A-02 §5 family B, corrected by design A-03 §5). The rows live here, outside a test file, so
- * `contract-ablation-child.ts` can run B-9 against an ablated copy of the Kernel without the test runner.
+ * (design A-02 §5 family B, corrected by design A-03 §5). K2.2b: the check-2 ablation that ran B-9 in a
+ * copy of the Kernel was retired with check 2 (owner choice B-01, Q4); B-9 now retires the revision
+ * inside the sole check.
  */
 
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ import { createOperationCatalog, type OperationCatalog } from "@arrokothi/operat
 import { mcpToolSchemas } from "@arrokothi/integration-mcp/contract";
 import { effectIdOf } from "../src/effect-dispatch.ts";
 import { accepted, refused } from "./harness.ts";
-import { bytes, dispatchNext, effect, effectKernel, effectsOf, openExchange, submit, type EffectKernel, type KernelOptions, type Open } from "./effects-kit.ts";
+import { ALLOW_REPORT, bytes, dispatchNext, effect, effectKernel, effectsOf, openExchange, rule, submit, type EffectKernel, type KernelOptions, type Open } from "./effects-kit.ts";
 
 export const text = (value: unknown): string => new TextDecoder().decode(bytes(value));
 export const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -34,7 +35,7 @@ export function propose(env: EffectKernel, open: Open, effects: readonly Record<
 export const attempt = (env: EffectKernel, open: Open, effectId: string) => env.effects.attemptEffect({ executionId: open.executionId, effectId });
 export const refusalOf = (env: EffectKernel, open: Open, effectId: string) => effectsOf(env, open.executionId).refusals.find((row) => row.effectId === effectId);
 export const attemptRowOf = (env: EffectKernel, open: Open, effectId: string) => effectsOf(env, open.executionId).attempts.find((row) => row.effectId === effectId);
-export const calls = (env: EffectKernel) => ({ checked: env.spies.checked.length, decided: env.spies.decided.length, invoked: env.spies.invoked.length });
+export const calls = (env: EffectKernel) => ({ checked: env.spies.checked.length, invoked: env.spies.invoked.length });
 
 // -- B: exact binding from intent to attempt ----------------------------------------------------------------------
 
@@ -139,18 +140,19 @@ export const B_RUNS: Readonly<Record<string, () => boolean>> = {
     return !redeclared.ok && redeclared.issues[0] === "revision_conflict exact @revision" && attempt(env, open, effectId as string).attempted && sentExactly(env, open, effectId as string, { reportRef: "p0" }, contract);
   },
   "B-9": () => {
+    // K2.2b (DB01-CHK-04): the retirement happens inside the sole check, before it answers.
     let catalogRef: OperationCatalog | null = null;
     const { env, catalog, open, contract } = bKernel({
-      decide: () => {
+      check: (request, _spies, real) => {
         catalogRef?.retire("publish_report", "2");
-        return "admit";
+        return real(request);
       },
     });
     catalogRef = catalog;
     const [effectId] = propose(env, open, [effect("p0")]);
     const answer = attempt(env, open, effectId as string);
     const row = refusalOf(env, open, effectId as string);
-    return !answer.attempted && answer.reason === "refused" && row?.verdict === "retired_revision" && row.contract === contract && env.spies.decided.length === 1 && env.spies.invoked.length === 0;
+    return !answer.attempted && answer.reason === "refused" && row?.verdict === "retired_revision" && row.contract === contract && env.spies.checked.length === 1 && env.spies.invoked.length === 0;
   },
   "B-10": () => {
     const { env, open, contract } = bKernel();
@@ -175,7 +177,8 @@ export const B_RUNS: Readonly<Record<string, () => boolean>> = {
       const b = second.schemas[0] as { operation: string; revision: string; schema: Uint8Array };
       const catalog = createOperationCatalog();
       assert.ok(catalog.declare(a.operation, a.revision, a.schema).ok);
-      const env = effectKernel({ catalog });
+      // K2.2b: production admission needs a rule allowing the producer's operation.
+      const env = effectKernel({ catalog, rules: [ALLOW_REPORT, rule("allow-lookup", "allow", a.operation)] });
       const open = openExchange(env);
       const [effectId] = propose(env, open, [effect("p0", { operation: a.operation, operationRevision: a.revision, input: bytes({ key: "k" }) })]);
       assert.ok(catalog.declare(b.operation, b.revision, b.schema).ok);

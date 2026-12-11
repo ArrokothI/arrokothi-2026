@@ -67,12 +67,12 @@ const recordWitnessed = (line: string): void => {
 };
 
 KernelState.prototype.apply = function (this: KernelState, plan: Plan): void {
-  const reader = plan.kind === "creation" ? null : (ReflectApply(find, this, [plan.executionId]) as ReturnType<KernelState["find"]>);
+  const reader = plan.kind === "creation" || !("executionId" in plan) ? null : (ReflectApply(find, this, [plan.executionId]) as ReturnType<KernelState["find"]>);
   recordApplied({ plan, before: reader === null ? null : reader.inspection(), state: this });
   ReflectApply(originalApply, this, [plan]);
   witnessedPlans += 1;
-  const violation = ReflectApply(postStateViolation, this, [plan.executionId]) as string | null;
-  if (violation !== null) recordWitnessed(`${plan.kind} on ${plan.executionId}: ${violation}`);
+  const violation = "executionId" in plan ? (ReflectApply(postStateViolation, this, [plan.executionId]) as string | null) : null; // K2.2b: a policy change or dispatch claim names no Execution
+  if (violation !== null && "executionId" in plan) recordWitnessed(`${plan.kind} on ${plan.executionId}: ${violation}`);
 };
 
 /** Runs one operation and returns the plans it applied. */
@@ -463,6 +463,7 @@ describe("CR1-2: the owner's views alias nothing it holds", () => {
         deliveryStatus: () => state.deliveryStatus(executionId, first.activationId, 1),
         executionIds: () => state.executionIds(),
         postStateViolation: () => state.postStateViolation(executionId),
+        policy: () => state.policy("tenant-a"), // K2.2b: a scope's frozen ledger
       },
       ExecutionReader: {
         entryAt: () => execution.entryAt(1),
@@ -480,6 +481,10 @@ describe("CR1-2: the owner's views alias nothing it holds", () => {
         attemptHandoff: () => execution.attemptHandoff("no-such-attempt"),
         pendingIntents: () => execution.pendingIntents(),
         effectsView: () => execution.effectsView(),
+        // K2.2b: the admission, withdrawal and consent lookups (frozen records or null).
+        admission: () => execution.admission("no-such-effect"),
+        withdrawal: () => execution.withdrawal("no-such-effect"),
+        consent: () => execution.consent("no-such-effect", "no-such-contract"),
       },
       ExchangeReader: {},
       EntryReader: {},

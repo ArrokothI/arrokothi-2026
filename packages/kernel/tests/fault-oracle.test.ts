@@ -485,12 +485,12 @@ describe("the exit inventory", () => {
 
 const K21_CLASSES: Record<string, readonly string[]> = {
   "K2.1 accept: continue with two Effects": ["refused without naming the Execution: nothing recorded", "threw: no-call state", "refused: exactly one refusal recorded", "threw inside the declared Outcome apply window: a permitted prefix", "completed"],
-  "K2.1 attempt: admitted and handed off": [ // K2.2a: the two contract checks add four classes and move the post-admission throw past check 2
+  "K2.1 attempt: admitted and handed off": [ // K2.2b: one contract check and no test admission (design B-01 §1.2); the post-check throw precedes the admission record
     "the key could not be read: unknown_effect, nothing recorded",
-    "threw before the admission: the no-call state", "contract check 1 faulted before its call: contract_unavailable, nothing recorded",
-    "the admission call faulted: withheld, nothing recorded", "contract check 1's answer could not be read: contract_unavailable, nothing recorded",
-    "threw after contract check 2, before the attempt was recorded", "contract check 2 faulted before its call: contract_unavailable, nothing recorded",
-    "threw after the attempt was recorded, before the adapter", "contract check 2's answer could not be read: contract_unavailable, nothing recorded",
+    "threw before the contract check: the no-call state", "the contract check faulted before its call: contract_unavailable, nothing recorded",
+    "the contract check's answer could not be read: contract_unavailable, nothing recorded",
+    "threw after the contract check, before the admission was recorded",
+    "threw after the attempt was recorded, before the adapter",
     "building the request faulted: failed, adapter not invoked",
     "the adapter's report faulted: failed",
     "threw after the attempt completed",
@@ -506,7 +506,7 @@ const k21Context = (name: string): Context => {
 };
 /** A state's Effects observation, or an empty one for a K1-mode state. */
 const effectsOrEmpty = (state: State): NonNullable<State["effects"]> =>
-  state.effects ?? { view: { intents: [], bindings: [], attempts: [] }, pending: [], calls: { decided: 0, invoked: 0 }, probe: [] };
+  state.effects ?? { view: { intents: [], bindings: [], attempts: [] }, pending: [], calls: { checked: 0, invoked: 0 }, probe: [] };
 const withEffectsPart = (attempt: Attempt, patch: Partial<NonNullable<State["effects"]>>): Attempt => withState(attempt, (state) => ({ ...state, effects: { ...effectsOrEmpty(state), ...patch } }));
 
 test("K2.1: the Effect examples' sweep is clean and each example reaches exactly its recorded classes", () => {
@@ -528,8 +528,8 @@ describe("K2.1: every part of the Effects observation is compared", () => {
   const parts: [string, (attempt: Attempt) => Attempt][] = [
     ["Effects view", (attempt) => withEffectsPart(attempt, { view: { ...effectsOrEmpty(attempt.observation.state).view, intents: [...effectsOrEmpty(attempt.observation.state).view.intents, "altered"] } })],
     ["Effects pending", (attempt) => withEffectsPart(attempt, { pending: [...effectsOrEmpty(attempt.observation.state).pending, "altered"] })],
-    ["Effects calls", (attempt) => withEffectsPart(attempt, { calls: { decided: effectsOrEmpty(attempt.observation.state).calls.decided + 1000, invoked: effectsOrEmpty(attempt.observation.state).calls.invoked } })],
-    ["Effects probe", (attempt) => withEffectsPart(attempt, { probe: [...effectsOrEmpty(attempt.observation.state).probe, { answer: "altered", decided: 0, invoked: 0 }] })],
+    ["Effects calls", (attempt) => withEffectsPart(attempt, { calls: { checked: (effectsOrEmpty(attempt.observation.state).calls.checked ?? 0) + 1000, invoked: effectsOrEmpty(attempt.observation.state).calls.invoked } })],
+    ["Effects probe", (attempt) => withEffectsPart(attempt, { probe: [...effectsOrEmpty(attempt.observation.state).probe, { answer: "altered", checked: 0, invoked: 0 }] })],
   ];
   for (const [name, kinds] of Object.entries(K21_CLASSES)) {
     for (const kind of kinds) {
@@ -545,7 +545,7 @@ describe("K2.1: every part of the Effects observation is compared", () => {
   test("an attempt scenario whose uninjected call answers otherwise is a violation", () => {
     const context = k21Context("K2.1 attempt: admitted and handed off");
     assert.deepEqual(checkContext(context, MODEL), []);
-    assert.notDeepEqual(checkContext({ ...context, attemptAnswer: "withheld" }, MODEL), []);
+    assert.notDeepEqual(checkContext({ ...context, attemptAnswer: "denied" }, MODEL), []);
   });
 });
 
@@ -573,7 +573,7 @@ describe("K2.1, design 02 § 1: no intent outside the replay insert, and no atte
     for (const attempt of [pre, post]) assert.ok(judge(context, attempt).ok);
     assert.equal(pre.observation.state.effects?.view.intents.length, 0);
     assert.equal(post.observation.state.effects?.view.intents.length, 2);
-    for (const probe of post.observation.state.effects?.probe ?? []) assert.deepEqual(probe, { answer: { attempted: false, reason: "not_committed" }, decided: 0, invoked: 0 });
+    for (const probe of post.observation.state.effects?.probe ?? []) assert.deepEqual(probe, { answer: { attempted: false, reason: "not_committed" }, checked: 0, invoked: 0 });
   });
   test("an intent visible before the replay insert is a violation", () => {
     const context = k21Context(name);
@@ -582,12 +582,76 @@ describe("K2.1, design 02 § 1: no intent outside the replay insert, and no atte
   test("an attempt, or an adapter call, from a Post prefix is a violation", () => {
     const context = k21Context(name);
     rejected(context, withEffectsPart(prefixAt(context, "receipts"), { probe: context.reference.state.effects?.probe ?? [] }), "an attempted probe in a Post prefix");
-    rejected(context, withEffectsPart(prefixAt(context, "receipts"), { calls: { decided: 1, invoked: 1 } }), "an adapter call in a Post prefix");
+    rejected(context, withEffectsPart(prefixAt(context, "receipts"), { calls: { checked: 1, invoked: 1 } }), "an adapter call in a Post prefix");
   });
   test("a pending Effect in a Post prefix is a violation", () => {
     const context = k21Context(name);
     const pending = context.reference.state.effects?.pending ?? [];
     assert.ok(pending.length > 0);
     rejected(context, withEffectsPart(prefixAt(context, "receipts"), { pending }), "a pending Effect in a Post prefix");
+  });
+});
+
+// -- K2.2b (design B-01 §1.2, §1.7; owner choice B-01 decision 3): the admission's one position --------
+// Appended after every earlier registration. The example is production admission under consent; the
+// controls alter its real fault observations so that each breaks one of AD-2's properties and require
+// the oracle to reject them: a consumed acceptance position without its row, an admitted row without
+// its receipt, and an adapter call before the admission was applied.
+
+const K22B_ADMISSION = "K2.2b attempt: admitted under consent";
+const K22B_CLASSES: readonly string[] = [
+  "the key could not be read: unknown_effect, nothing recorded",
+  "threw before the contract check: the no-call state", "the contract check faulted before its call: contract_unavailable, nothing recorded",
+  "the contract check's answer could not be read: contract_unavailable, nothing recorded",
+  "threw after the contract check, before the admission was recorded",
+  "threw after the attempt was recorded, before the adapter",
+  "building the request faulted: failed, adapter not invoked",
+  "the adapter's report faulted: failed",
+  "threw after the attempt completed",
+  "completed",
+];
+const k22bSweep = child(["--scenarios", `=${K22B_ADMISSION}`, "--examples"]);
+const k22bExample = (): { context: Context; byClass: Record<string, Attempt> } => {
+  const entry = k22bSweep.report.examples?.[K22B_ADMISSION];
+  assert.ok(entry !== undefined, `K2.2b example ${K22B_ADMISSION}`);
+  return entry;
+};
+const k22bAttempt = (kind: string): Attempt => {
+  const attempt = k22bExample().byClass[kind];
+  assert.ok(attempt !== undefined, `${K22B_ADMISSION} reached "${kind}"`);
+  return attempt;
+};
+
+describe("K2.2b: the admission's position, row, receipt and adapter call are judged together", () => {
+  test("the admission example's sweep is clean and reaches exactly its recorded classes", () => {
+    assert.equal(k22bSweep.failure, null);
+    assert.deepEqual(k22bSweep.report.results.flatMap((result) => result.violations), []);
+    assert.equal(k22bSweep.status, 0);
+    const { context, byClass } = k22bExample();
+    assert.deepEqual(checkContext(context, MODEL), []);
+    assert.deepEqual(Object.keys(byClass).sort(), [...K22B_CLASSES].sort());
+    for (const [kind, attempt] of Object.entries(byClass)) {
+      const verdict = judge(context, attempt);
+      assert.ok(verdict.ok && verdict.kind === kind, kind);
+    }
+  });
+  test("a consumed acceptance position without its admission row is a violation", () => {
+    const { context } = k22bExample();
+    const before = k22bAttempt("threw after the contract check, before the admission was recorded");
+    assert.ok(judge(context, before).ok);
+    rejected(context, withState(before, (state) => ({ ...state, nextAcceptance: context.reference.state.nextAcceptance })), "a position consumed with no row");
+  });
+  test("an admitted row without its receipt is a violation", () => {
+    const { context } = k22bExample();
+    const recorded = k22bAttempt("threw after the attempt was recorded, before the adapter");
+    const view = effectsOrEmpty(recorded.observation.state).view;
+    const attempts = view.attempts.map((row, index) => (index === view.attempts.length - 1 ? { ...row, receipt: null } : row));
+    rejected(context, withEffectsPart(recorded, { view: { ...view, attempts } }), "a row with no receipt");
+  });
+  test("an adapter call before the admission was applied is a violation", () => {
+    const { context } = k22bExample();
+    const before = k22bAttempt("threw after the contract check, before the admission was recorded");
+    const calls = effectsOrEmpty(before.observation.state).calls;
+    rejected(context, withEffectsPart(before, { calls: { ...calls, invoked: calls.invoked + 1 } }), "an adapter call with no row");
   });
 });

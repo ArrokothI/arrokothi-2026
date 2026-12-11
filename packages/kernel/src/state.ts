@@ -37,7 +37,22 @@
  */
 
 import type { Activation, ActivationEvent, SubmissionGrant } from "./driver.ts";
-import type { ActionAttemptView, ActionRefusalView, AttemptHandoff, EffectBinding, EffectBindingView, EffectId, EffectIntentRecord, EffectIntentView, EffectsView } from "./effect-dispatch.ts";
+import type { PolicyRule } from "./admission.ts";
+import type {
+  ActionAttemptView,
+  ActionRefusalView,
+  AdmissionReceipt,
+  AttemptHandoff,
+  ConsentRecord,
+  DispatchOwner,
+  EffectBinding,
+  EffectBindingView,
+  EffectId,
+  EffectIntentRecord,
+  EffectIntentView,
+  EffectsView,
+  WithdrawalRecord,
+} from "./effect-dispatch.ts";
 import { creationRequestIdKey, inputIdKey, mayReachScope, type AuthenticatedCaller, type InputId, type Receipt } from "./identity.ts";
 import type {
   ActivationView,
@@ -60,6 +75,10 @@ import {
   type ActionAttemptPlan,
   type ActionRefusalPlan,
   type ActionReportPlan,
+  type ActionWithdrawalPlan,
+  type ConsentDecisionPlan,
+  type DispatchClaimPlan,
+  type PolicyChangePlan,
   type CancellationPlan,
   type ControlPlan,
   type CreationPlan,
@@ -81,7 +100,7 @@ import {
   type TimerDiscardPlan,
 } from "./plan.ts";
 import type { RefusalRecord } from "./refusal.ts";
-import type { ActionAttempt, ActionRefusal, ActivationRecord, CancellationRecord, DeliveryAttempt, ExecutionRecord, MailboxEntry, ResolvedExchange } from "./state-records.ts";
+import type { ActionAttempt, ActionRefusal, ActivationRecord, CancellationRecord, DeliveryAttempt, DispatchFence, ExecutionRecord, MailboxEntry, PolicyLedger, ResolvedExchange } from "./state-records.ts";
 import type { BoundaryValue, CanonicalValue } from "./value-types.ts";
 import type { SourceCategory } from "./waits.ts";
 
@@ -442,6 +461,22 @@ class ExecutionReader {
     return refusalOf(this.#record, effectId) !== null;
   }
 
+  /** K2.2b: the recorded attempt's ID and admission receipt (the same frozen object), or `null`. */
+  admission(effectId: string): { readonly attemptId: string; readonly receipt: AdmissionReceipt } | null {
+    const row = attemptOf(this.#record, effectId);
+    return row === null ? null : PrimordialObjectFreeze({ attemptId: row.attemptId, receipt: row.receipt });
+  }
+
+  /** K2.2b: the frozen withdrawal of this Effect, or `null`. */
+  withdrawal(effectId: string): WithdrawalRecord | null {
+    return withdrawalOf(this.#record, effectId);
+  }
+
+  /** K2.2b: the frozen consent decision for this Effect under this contract, or `null`. */
+  consent(effectId: string, contract: string): ConsentRecord | null {
+    return consentOf(this.#record, effectId, contract);
+  }
+
   /** K2.1: the handoff of one recorded attempt, or `null` when none has this attempt ID. */
   attemptHandoff(attemptId: string): AttemptHandoff | null {
     const row = attemptById(this.#record, attemptId);
@@ -451,7 +486,7 @@ class ExecutionReader {
   /**
    * K2.1: the committed intents with no attempt, in acceptance order: what the dispatcher may still
    * attempt. A terminal Execution has none, since nothing is attempted after it ends (decision 8).
-   * K2.2a: a refused intent is never attempted, so it is not pending.
+   * K2.2a: a refused intent is never attempted, so it is not pending. K2.2b: nor is a withdrawn one.
    */
   pendingIntents(): EffectId[] {
     const record = this.#record;
@@ -460,7 +495,9 @@ class ExecutionReader {
     const intents = intentsOf(record);
     for (let index = 0; index < intents.length; index += 1) {
       const intent = readAt(intents, index) as EffectIntentRecord;
-      if (committedIn(record, intent) && attemptOf(record, intent.effectId) === null && refusalOf(record, intent.effectId) === null) appendOwn(pending, intent.effectId);
+      if (committedIn(record, intent) && attemptOf(record, intent.effectId) === null && refusalOf(record, intent.effectId) === null && withdrawalOf(record, intent.effectId) === null) {
+        appendOwn(pending, intent.effectId);
+      }
     }
     return pending;
   }
@@ -485,6 +522,8 @@ class ExecutionReader {
               operation: intent.operation,
               operationRevision: intent.operationRevision,
               input: intent.input,
+              account: intent.account,
+              resourceVersion: intent.resourceVersion,
               receipt: intent.receipt,
             }),
           );
@@ -497,8 +536,10 @@ class ExecutionReader {
         attemptId: row.attemptId,
         effectId: row.effectId,
         ordinal: row.ordinal,
-        admittedBy: row.admittedBy,
         contract: row.contract,
+        policy: row.policy,
+        consent: row.consent,
+        receipt: row.receipt,
         handoff: row.handoff,
         failure: row.failure,
         evidence: "none" as const,
@@ -512,9 +553,17 @@ class ExecutionReader {
       bindings: PrimordialObjectFreeze(bindings),
       attempts: PrimordialObjectFreeze(attempts),
       refusals: PrimordialObjectFreeze(refusals),
+      consents: PrimordialObjectFreeze(copyOwn(record.consents)),
+      withdrawals: PrimordialObjectFreeze(copyOwn(record.withdrawals)),
     });
   }
 }
+
+/** K2.2b: the ledger of a scope with no accepted policy change. */
+const EMPTY_LEDGER: PolicyLedger = PrimordialObjectFreeze({ version: 0, rules: PrimordialObjectFreeze([] as PolicyRule[]) });
+
+/** K2.2b: the dispatch fence before the first claim. */
+const NO_DISPATCH: DispatchFence = PrimordialObjectFreeze({ epoch: 0, owner: null });
 
 // -- K2.1 intent and attempt lookups ------------------------------------------------
 
@@ -564,6 +613,24 @@ const refusalOf = (record: ExecutionRecord, effectId: string): ActionRefusal | n
   return null;
 };
 
+/** K2.2b: the Effect's withdrawal, or `null`. */
+const withdrawalOf = (record: ExecutionRecord, effectId: string): WithdrawalRecord | null => {
+  for (let index = 0; index < record.withdrawals.length; index += 1) {
+    const row = readAt(record.withdrawals, index) as WithdrawalRecord;
+    if (row.effectId === effectId) return row;
+  }
+  return null;
+};
+
+/** K2.2b: the consent decision keyed by (Effect ID, contract), or `null`. */
+const consentOf = (record: ExecutionRecord, effectId: string, contract: string): ConsentRecord | null => {
+  for (let index = 0; index < record.consents.length; index += 1) {
+    const row = readAt(record.consents, index) as ConsentRecord;
+    if (row.effectId === effectId && row.contract === contract) return row;
+  }
+  return null;
+};
+
 const attemptById = (record: ExecutionRecord, attemptId: string): ActionAttempt | null => {
   for (let index = 0; index < record.actionAttempts.length; index += 1) {
     const row = readAt(record.actionAttempts, index) as ActionAttempt;
@@ -579,6 +646,21 @@ export type { EntryReader, ExchangeReader, ExecutionReader };
 export class KernelState {
   readonly #executions = new PrimordialMap<string, ExecutionRecord>();
   readonly #byCreationRequestId = new PrimordialMap<string, ExecutionRecord>();
+  /** K2.2b: one policy ledger per authority scope; a scope with no accepted change has none. */
+  readonly #policies = new PrimordialMap<string, PolicyLedger>();
+  /** K2.2b: the coordinator's dispatch fence, frozen and replaced whole by each claim. No owner is current before the first. */
+  #dispatch: DispatchFence = NO_DISPATCH;
+
+  /** K2.2b: one scope's ledger: its version and frozen rules in the order they were added. */
+  policy(scope: string): PolicyLedger {
+    const ledger = mapGet(this.#policies, scope);
+    return ledger === undefined ? EMPTY_LEDGER : ledger;
+  }
+
+  /** K2.2b: the current dispatch fence (frozen): the epoch, 0 before any claim, and its owner, or `null`. */
+  get dispatch(): DispatchFence {
+    return this.#dispatch;
+  }
 
   /** The Execution with this ID, or `null`. */
   find(executionId: string): ExecutionReader | null {
@@ -710,6 +792,22 @@ export class KernelState {
       this.#applyActionRefusal(plan);
       return;
     }
+    if (plan.kind === "policy_change") {
+      this.#applyPolicyChange(plan);
+      return;
+    }
+    if (plan.kind === "consent_decision") {
+      this.#applyConsentDecision(plan);
+      return;
+    }
+    if (plan.kind === "action_withdrawal") {
+      this.#applyActionWithdrawal(plan);
+      return;
+    }
+    if (plan.kind === "dispatch_claim") {
+      this.#applyDispatchClaim(plan);
+      return;
+    }
     const unreachable: never = plan;
     throw new PrimordialError(`${STALE_PLAN}: unknown plan ${typeof unreachable}`);
   }
@@ -785,6 +883,8 @@ export class KernelState {
       losingIndex: new PrimordialMap<string, LosingOutcomeView>(),
       actionAttempts: [],
       actionRefusals: [],
+      consents: [],
+      withdrawals: [],
       version: plan.basis + 1,
     };
     // The base case: the fresh record satisfies the post-state predicate before either index publishes it.
@@ -1197,28 +1297,126 @@ export class KernelState {
   }
 
   /**
-   * K2.1: records one attempt before its adapter runs. Refused unless the Execution is not terminal, the
-   * Effect is a committed intent of it and no attempt of it exists: one attempt per Effect, never from an
-   * Outcome whose commit did not complete (design 02 § 1). No governed field changes, so no successor.
+   * K2.1, K2.2b: records one admission before its adapter runs: the attempt row is the admission record
+   * (design B-01 §1.7). The arm re-asserts every check of the commit and writes nothing when one fails:
+   * the Execution is not terminal; the Effect is a committed intent of it with no attempt, refusal or
+   * withdrawal (one attempt per Effect, never from an Outcome whose commit did not complete); the
+   * dispatch epoch is current; the scope's policy version is the one the decision read; a cited consent
+   * is that Effect's approval under this contract; and the receipt takes the next acceptance position.
+   * Appended, then the position advanced, so a failed append consumes none. No governed field changes,
+   * so no successor.
    */
   #applyActionAttempt(plan: ActionAttemptPlan): void {
     const record = this.#resolve(plan.executionId, plan.basis);
     if (isTerminal(record.state)) throw new PrimordialError(`${STALE_PLAN} (${T1})`);
     const intent = intentOf(record, plan.effectId);
-    if (intent === null || !committedIn(record, intent) || attemptOf(record, plan.effectId) !== null || refusalOf(record, plan.effectId) !== null) {
+    if (
+      intent === null ||
+      !committedIn(record, intent) ||
+      attemptOf(record, plan.effectId) !== null ||
+      refusalOf(record, plan.effectId) !== null ||
+      withdrawalOf(record, plan.effectId) !== null
+    ) {
       throw new PrimordialError(STALE_PLAN);
     }
+    const fence = this.#dispatch;
+    if (fence.owner === null || plan.dispatchEpoch !== fence.epoch) throw new PrimordialError(STALE_PLAN);
+    const policy = plan.policy;
+    if (policy.scope !== record.scope || policy.version !== this.policy(record.scope).version) throw new PrimordialError(STALE_PLAN);
+    const cited = plan.consent;
+    const consent = cited === null ? null : consentOf(record, plan.effectId, plan.contract);
+    if (cited !== null && (consent === null || consent.decision !== "approve" || consent.position !== cited.position)) throw new PrimordialError(STALE_PLAN);
+    const receipt = plan.receipt;
+    const position = receipt.position;
+    if (receipt.boundary !== "effect_admission" || position !== record.nextAcceptancePosition) throw new PrimordialError(STALE_PLAN);
     const row: ActionAttempt = {
       attemptId: plan.attemptId,
       effectId: plan.effectId,
       ordinal: plan.ordinal,
-      admittedBy: plan.admittedBy,
       contract: plan.contract,
+      dispatchEpoch: plan.dispatchEpoch,
+      policy,
+      consent: cited,
+      receipt,
       handoff: "pending",
       failure: null,
     };
     record.version = plan.basis + 1;
     appendOwn(record.actionAttempts, row);
+    record.nextAcceptancePosition = position + 1;
+  }
+
+  /**
+   * K2.2b: one accepted policy change. The scope's ledger is replaced whole by a frozen record holding the
+   * next version and the plan's frozen rules. Refused unless the scope is still at the plan's basis.
+   */
+  #applyPolicyChange(plan: PolicyChangePlan): void {
+    if (plan.basis !== this.policy(plan.scope).version) throw new PrimordialError(STALE_PLAN);
+    const ledger: PolicyLedger = PrimordialObjectFreeze({ version: plan.basis + 1, rules: plan.rules });
+    mapSet(this.#policies, plan.scope, ledger);
+  }
+
+  /**
+   * K2.2b: one consent decision. Refused unless the Execution is not terminal, the Effect is a committed
+   * intent with no attempt, refusal or withdrawal, no decision exists for the pair, and the record takes
+   * the next acceptance position. Appended, then the position advanced.
+   */
+  #applyConsentDecision(plan: ConsentDecisionPlan): void {
+    const record = this.#resolve(plan.executionId, plan.basis);
+    if (isTerminal(record.state)) throw new PrimordialError(`${STALE_PLAN} (${T1})`);
+    const consent = plan.consent;
+    const intent = intentOf(record, consent.effectId);
+    if (
+      intent === null ||
+      !committedIn(record, intent) ||
+      attemptOf(record, consent.effectId) !== null ||
+      refusalOf(record, consent.effectId) !== null ||
+      withdrawalOf(record, consent.effectId) !== null ||
+      consentOf(record, consent.effectId, consent.contract) !== null
+    ) {
+      throw new PrimordialError(STALE_PLAN);
+    }
+    const position = consent.position;
+    if (position !== record.nextAcceptancePosition) throw new PrimordialError(STALE_PLAN);
+    record.version = plan.basis + 1;
+    appendOwn(record.consents, consent);
+    record.nextAcceptancePosition = position + 1;
+  }
+
+  /**
+   * K2.2b: one withdrawal of a pending Effect. Refused unless the Execution is not terminal, the Effect is
+   * a committed intent with no attempt, refusal or withdrawal, and the record takes the next acceptance
+   * position. Appended, then the position advanced.
+   */
+  #applyActionWithdrawal(plan: ActionWithdrawalPlan): void {
+    const record = this.#resolve(plan.executionId, plan.basis);
+    if (isTerminal(record.state)) throw new PrimordialError(`${STALE_PLAN} (${T1})`);
+    const withdrawal = plan.withdrawal;
+    const intent = intentOf(record, withdrawal.effectId);
+    if (
+      intent === null ||
+      !committedIn(record, intent) ||
+      attemptOf(record, withdrawal.effectId) !== null ||
+      refusalOf(record, withdrawal.effectId) !== null ||
+      withdrawalOf(record, withdrawal.effectId) !== null
+    ) {
+      throw new PrimordialError(STALE_PLAN);
+    }
+    const position = withdrawal.position;
+    if (position !== record.nextAcceptancePosition) throw new PrimordialError(STALE_PLAN);
+    record.version = plan.basis + 1;
+    appendOwn(record.withdrawals, withdrawal);
+    record.nextAcceptancePosition = position + 1;
+  }
+
+  /**
+   * K2.2b: one dispatch claim. Refused unless the epoch is still the plan's basis and the owner names the
+   * next epoch. The fence is replaced whole by one frozen record, so the epoch and its owner change together.
+   */
+  #applyDispatchClaim(plan: DispatchClaimPlan): void {
+    if (plan.basis !== this.#dispatch.epoch || plan.owner.epoch !== plan.basis + 1) throw new PrimordialError(STALE_PLAN);
+    const fence: DispatchFence = PrimordialObjectFreeze({ epoch: plan.owner.epoch, owner: plan.owner });
+    this.#dispatch = fence;
   }
 
   /**
@@ -1230,7 +1428,13 @@ export class KernelState {
     const record = this.#resolve(plan.executionId, plan.basis);
     if (isTerminal(record.state)) throw new PrimordialError(`${STALE_PLAN} (${T1})`);
     const intent = intentOf(record, plan.effectId);
-    if (intent === null || !committedIn(record, intent) || attemptOf(record, plan.effectId) !== null || refusalOf(record, plan.effectId) !== null) {
+    if (
+      intent === null ||
+      !committedIn(record, intent) ||
+      attemptOf(record, plan.effectId) !== null ||
+      refusalOf(record, plan.effectId) !== null ||
+      withdrawalOf(record, plan.effectId) !== null
+    ) {
       throw new PrimordialError(STALE_PLAN);
     }
     const row: ActionRefusal = { effectId: plan.effectId, verdict: plan.verdict, contract: plan.contract, issues: plan.issues };

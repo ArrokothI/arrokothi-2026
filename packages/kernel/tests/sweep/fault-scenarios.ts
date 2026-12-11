@@ -21,7 +21,7 @@
  */
 
 import type * as KernelModule from "../../src/index.ts";
-import type * as TestAdmissionModule from "../../src/test-admission.ts";
+import type * as EffectModeModule from "../../src/effect-mode.ts";
 import type * as EffectDispatchModule from "../../src/effect-dispatch.ts";
 import type * as HarnessModule from "../harness.ts";
 import type { Control, EffectsState, Expect, State } from "./fault-oracle.ts";
@@ -37,9 +37,11 @@ export interface Env {
   /** The answer of an Outcome the setup accepted, for the exact replay. */
   setupAnswer: unknown;
   /** K2.1: the Effect-mode facade, or `null` for a K1-mode coordinator. */
-  readonly effects: TestAdmissionModule.EffectTestFacade | null;
-  /** K2.1: the admission and adapter calls so far. */
-  readonly counts: { checked: number; decided: number; invoked: number };
+  readonly effects: EffectModeModule.EffectTestFacade | null;
+  /** K2.2b: the dispatch owner the setup claimed, or `null` for a K1-mode coordinator. */
+  readonly owner: EffectModeModule.DispatchOwner | null;
+  /** K2.1: the contract-port and adapter calls so far (K2.2b: the test admission is gone). */
+  readonly counts: { checked: number; invoked: number };
   /** K2.1: an exchange a setup dispatched after the setup exchange, when a scenario needs one. */
   later: { readonly activationId: string; readonly writerEpoch: number; readonly baseProgressRevision: number } | null;
 }
@@ -68,16 +70,18 @@ export interface Scenario {
   /** K1.3, CX-6: the call is a well-formed proposal for the setup exchange that loses to a cancellation, indexed with its coordinates. */
   readonly losing?: true;
   /**
-   * K2.1: an Effect-mode coordinator from the internal test factory, with a counting test admission
-   * (`admit`, `deny`, or `reenter`: it asks for the same Effect again, then admits) and a counting adapter
-   * (`handoff`, or `throw`).
+   * K2.1: an Effect-mode coordinator from the internal test factory, with a counting adapter (`handoff`,
+   * or `throw`). K2.2b: production admission replaces the test admission. `rules` is the setup's policy
+   * (`allow`: `publish_report` is allowed in `tenant-a`; `consent`: that allow plus an attenuation that
+   * requires consent; `none`: no rule), added and followed by one dispatch claim before the Execution is
+   * created.
    */
   readonly effectMode?: {
     readonly limit?: number;
-    readonly admission?: "admit" | "deny" | "reenter";
+    readonly rules?: "allow" | "consent" | "none";
     readonly adapter?: "handoff" | "throw";
-    /** K2.2a: the port answers `valid`, a refusal verdict, or an unusable answer. */
-    readonly contract?: "valid" | "refuse" | "unusable";
+    /** K2.2a: the port answers `valid`, a refusal verdict, or an unusable answer. K2.2b: `reenter` asks for the same Effect again, then answers `valid`. */
+    readonly contract?: "valid" | "refuse" | "unusable" | "reenter";
   };
   /** K2.1: proposal keys of the setup exchange whose Effect IDs the attempt probe tries, last. */
   readonly probe?: readonly string[];
@@ -94,7 +98,7 @@ export interface Hooks {
 const refused = (classification: string): Expect => ({ refused: classification });
 
 export interface EffectModules {
-  readonly testAdmission: typeof TestAdmissionModule;
+  readonly effectMode: typeof EffectModeModule;
   readonly dispatch: typeof EffectDispatchModule;
 }
 
@@ -183,16 +187,50 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
   // -- K2.1 Effect mode ------------------------------------------------------------------------
   const eff = (proposalKey: string): Record<string, unknown> => ({ proposalKey, family: "operation", operation: "publish_report", operationRevision: "2", input: bytes({ ref: proposalKey }) });
   const effectIdOf = (env: Env, key: string): string => effectModules.dispatch.effectIdOf(env.executionId, env.open.activationId, key);
-  const facade = (env: Env): TestAdmissionModule.EffectTestFacade => {
+  const facade = (env: Env): EffectModeModule.EffectTestFacade => {
     if (env.effects === null) throw new Error("not an Effect-mode scenario");
     return env.effects;
+  };
+  /** K2.2b: the owner the setup claimed. */
+  const ownerOf = (env: Env): EffectModeModule.DispatchOwner => {
+    if (env.owner === null) throw new Error("not an Effect-mode scenario");
+    return env.owner;
   };
   /** Accepts the setup exchange's Outcome proposing `keys`. */
   const proposeInSetup = (...keys: string[]) => (env: Env): void => answerOutcome(env, { effects: keys.map(eff) });
   const attemptCall = (key: string) => (env: Env): Call => {
     const request = { executionId: env.executionId, effectId: effectIdOf(env, key) };
-    return () => ({ ok: true, value: facade(env).attemptEffect(request) });
+    const owner = ownerOf(env);
+    return () => ({ ok: true, value: facade(env).attemptEffect(owner, request) });
   };
+  /** K2.2b: attempts `key` in the setup, under the setup's owner. */
+  const attemptInSetup = (env: Env, key: string): void => {
+    facade(env).attemptEffect(ownerOf(env), { executionId: env.executionId, effectId: effectIdOf(env, key) });
+  };
+  /** K2.2b: the setup's approver and its consent decision for `key` under the sweep port's contract. */
+  const approver = (env: Env) => ({ ...env.who, approveScopes: ["tenant-a"] });
+  const consentRequest = (env: Env, key: string, decision: "approve" | "deny") => ({ executionId: env.executionId, effectId: effectIdOf(env, key), contract: "sha256-sweep", decision });
+  const decideInSetup = (key: string, decision: "approve" | "deny") => (env: Env): void => {
+    proposeInSetup(key)(env);
+    harness.accepted(facade(env).decideConsent(approver(env), consentRequest(env, key, decision)));
+  };
+  const withdrawer = (env: Env) => ({ ...env.who, cancelScopes: ["tenant-a"] });
+  const consentCall = (key: string, decision: "approve" | "deny") => (env: Env): Call => {
+    const who = approver(env);
+    const request = consentRequest(env, key, decision);
+    return () => facade(env).decideConsent(who, request);
+  };
+  const withdrawCall = (key: string) => (env: Env): Call => {
+    const who = withdrawer(env);
+    const request = { executionId: env.executionId, effectId: effectIdOf(env, key) };
+    return () => facade(env).withdrawEffect(who, request);
+  };
+  const policyCall = (rule: Record<string, unknown>) => (env: Env): Call => () => ({ ok: true, value: facade(env).addPolicyRule(rule) });
+  const claimCall = (env: Env): Call => () => ({ ok: true, value: facade(env).claimDispatch() });
+  /** K2.2b: the setup's rules. */
+  const ALLOW_REPORT = { ruleId: "allow-report", contract: "arrokothi.policy/k2.2b/1", scope: "tenant-a", kind: "allow", operation: "publish_report" };
+  const NEEDS_CONSENT = { ruleId: "needs-consent", contract: "arrokothi.policy/k2.2b/1", scope: "tenant-a", kind: "attenuate", operation: "publish_report", consent: "required" };
+  const DENY_REPORT = { ruleId: "deny-report", contract: "arrokothi.policy/k2.2b/1", scope: "tenant-a", kind: "deny", operation: "publish_report" };
   /** Accepts an Outcome proposing `p0` for the setup exchange, then dispatches the next exchange. */
   const intentThenNext = (env: Env): void => {
     proposeInSetup("p0")(env);
@@ -315,9 +353,7 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
     // -- K2.1 Effect mode, the dispatcher (design 02 § 5): its own complete decisions (fault-oracle.ts, attemptDecisions) --
     { name: "K2.1 attempt: admitted and handed off", control: "attemptEffect", expect: "accepted", answer: "attempted", exit: ["#attemptEffect", "attempted"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
     { name: "K2.1 attempt: the adapter throws", control: "attemptEffect", expect: "accepted", answer: "attempted", exit: ["#attemptEffect", "attempted"], setup: proposeInSetup("p0"), effectMode: { adapter: "throw" }, probe: ["p0"], call: attemptCall("p0") },
-    { name: "K2.1 attempt: the admission reenters the same Effect", control: "attemptEffect", expect: "accepted", answer: "attempted", exit: ["#attemptEffect", "attempted"], setup: proposeInSetup("p0"), effectMode: { admission: "reenter" }, probe: ["p0"], call: attemptCall("p0") },
-    { name: "K2.1 attempt: withheld by the admission", control: "attemptEffect", expect: "accepted", answer: "withheld", exit: ["#attemptEffect", "withheld"], setup: proposeInSetup("p0"), effectMode: { admission: "deny" }, probe: ["p0"], call: attemptCall("p0") },
-    { name: "K2.1 attempt: already attempted", control: "attemptEffect", expect: "accepted", answer: "already_attempted", exit: ["#attemptEffect", "already_attempted"], setup: (env) => { proposeInSetup("p0")(env); facade(env).attemptEffect({ executionId: env.executionId, effectId: effectIdOf(env, "p0") }); }, effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.1 attempt: already attempted", control: "attemptEffect", expect: "accepted", answer: "already_attempted", exit: ["#attemptEffect", "already_attempted"], setup: (env) => { proposeInSetup("p0")(env); attemptInSetup(env, "p0"); }, effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
     { name: "K2.1 attempt: an unknown Effect", control: "attemptEffect", expect: "accepted", answer: "unknown_effect", exit: ["#attemptEffect", "unknown_effect"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: attemptCall("nope") },
     { name: "K2.1 attempt: the Execution ended", control: "attemptEffect", expect: "accepted", answer: "execution_ended", exit: ["#attemptEffect", "execution_ended"], setup: (env) => { proposeInSetup("p0")(env); cancel(env); }, effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
 
@@ -325,7 +361,20 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
     { name: "K2.2a attempt: refused, the input fails its contract", control: "attemptEffect", expect: "accepted", answer: "refused", exit: ["#attemptEffect", "refused"], setup: proposeInSetup("p0"), effectMode: { contract: "refuse" }, probe: ["p0"], call: attemptCall("p0") },
     { name: "K2.2a attempt: refused, an unknown operation", control: "attemptEffect", expect: "accepted", answer: "refused", exit: ["#attemptEffect", "refused"], setup: (env) => answerOutcome(env, { effects: [{ ...eff("p0"), operation: "unknown" }] }), effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
     { name: "K2.2a attempt: an unusable contract answer", control: "attemptEffect", expect: "accepted", answer: "contract_unavailable", exit: ["#attemptEffect", "contract_unavailable"], setup: proposeInSetup("p0"), effectMode: { contract: "unusable" }, probe: ["p0"], call: attemptCall("p0") },
-    { name: "K2.2a attempt: answered from the recorded refusal", control: "attemptEffect", expect: "accepted", answer: "refused", exit: ["#attemptEffect", "refused"], setup: (env) => { proposeInSetup("p0")(env); facade(env).attemptEffect({ executionId: env.executionId, effectId: effectIdOf(env, "p0") }); }, effectMode: { contract: "refuse" }, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2a attempt: answered from the recorded refusal", control: "attemptEffect", expect: "accepted", answer: "refused", exit: ["#attemptEffect", "refused"], setup: (env) => { proposeInSetup("p0")(env); attemptInSetup(env, "p0"); }, effectMode: { contract: "refuse" }, probe: ["p0"], call: attemptCall("p0") },
+
+    // -- K2.2b (design B-01 §1.2–§1.7): production admission and its controls; each judged by its complete decisions (fault-oracle.ts) --
+    { name: "K2.2b attempt: admitted under consent", control: "attemptEffect", expect: "accepted", answer: "attempted", exit: ["#attemptEffect", "attempted"], setup: decideInSetup("p0", "approve"), effectMode: { rules: "consent" }, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2b attempt: the check reenters the same Effect", control: "attemptEffect", expect: "accepted", answer: "attempted", exit: ["#attemptEffect", "attempted"], setup: proposeInSetup("p0"), effectMode: { contract: "reenter" }, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2b attempt: denied by policy", control: "attemptEffect", expect: "accepted", answer: "denied", exit: ["#attemptEffect", "denied"], setup: proposeInSetup("p0"), effectMode: { rules: "none" }, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2b attempt: consent required", control: "attemptEffect", expect: "accepted", answer: "consent_required", exit: ["#attemptEffect", "consent_required"], setup: proposeInSetup("p0"), effectMode: { rules: "consent" }, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2b attempt: consent denied", control: "attemptEffect", expect: "accepted", answer: "consent_denied", exit: ["#attemptEffect", "consent_denied"], setup: decideInSetup("p0", "deny"), effectMode: { rules: "consent" }, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2b attempt: withdrawn", control: "attemptEffect", expect: "accepted", answer: "withdrawn", exit: ["#attemptEffect", "withdrawn"], setup: (env) => { proposeInSetup("p0")(env); harness.accepted(facade(env).withdrawEffect(withdrawer(env), { executionId: env.executionId, effectId: effectIdOf(env, "p0") })); }, effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2b attempt: a superseded dispatch owner", control: "attemptEffect", expect: "accepted", answer: "stale_dispatcher", exit: ["#attemptEffect", "stale_dispatcher"], setup: (env) => { proposeInSetup("p0")(env); facade(env).claimDispatch(); }, effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
+    { name: "K2.2b consent: an approval", control: "decideConsent", expect: "accepted", answer: "approve", exit: ["#decideConsent", "approve"], setup: proposeInSetup("p0"), effectMode: { rules: "consent" }, probe: ["p0"], call: consentCall("p0", "approve") },
+    { name: "K2.2b withdraw: a pending Effect", control: "withdrawEffect", expect: "accepted", answer: "withdrawn", exit: ["#withdrawEffect", "withdrawn"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: withdrawCall("p0") },
+    { name: "K2.2b policy: a deny added", control: "addPolicyRule", expect: "accepted", answer: "changed", exit: ["#addPolicyRule", "changed"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: policyCall(DENY_REPORT) },
+    { name: "K2.2b dispatch: a claim", control: "claimDispatch", expect: "accepted", answer: "claimed", exit: ["#claimDispatch", "claimed"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: claimCall },
   ];
 
   /**
@@ -342,19 +391,16 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
       ...(scenario.emissionsPerOutcome === undefined ? {} : { emissionsPerOutcome: scenario.emissionsPerOutcome }),
       ...(clock === undefined ? {} : { clock }),
     };
-    const counts = { checked: 0, decided: 0, invoked: 0 };
-    let effects: TestAdmissionModule.EffectTestFacade | null = null;
+    const counts = { checked: 0, invoked: 0 };
+    let effects: EffectModeModule.EffectTestFacade | null = null;
+    let owner: EffectModeModule.DispatchOwner | null = null;
+    // K2.2b: `reenter` asks for the scenario's first Effect again from inside the check (point C).
+    let reentry: { readonly executionId: string; readonly effectId: string } | null = null;
     let coordinator: Kernel;
     const mode = scenario.effectMode;
     if (mode === undefined) coordinator = new ExecutionCoordinator(options);
     else {
-      // Counting test admission and adapter, with no built-in call of their own outside the Kernel's.
-      const admission = effectModules.testAdmission.declareTestAdmission("k21.sweep", (view) => {
-        counts.decided += 1;
-        if (mode.admission === "deny") return "deny";
-        if (mode.admission === "reenter" && effects !== null) effects.attemptEffect({ executionId: view.executionId, effectId: view.effectId });
-        return "admit";
-      });
+      // A counting adapter, with no built-in call of its own outside the Kernel's.
       const adapter = {
         invoke(_request: unknown, report: { handedOff(): void }): undefined {
           counts.invoked += 1;
@@ -367,14 +413,20 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
       const contracts = {
         check(request: { readonly operation: string }): unknown {
           counts.checked += 1;
+          if (mode.contract === "reenter" && effects !== null && owner !== null && reentry !== null) effects.attemptEffect(owner, reentry);
           if (mode.contract === "refuse") return { verdict: "invalid_input", contract: "sha256-sweep", issues: ["type exact "] };
           if (mode.contract === "unusable") return { verdict: "valid" };
           return request.operation === "unknown" ? { verdict: "unknown_operation" } : { verdict: "valid", contract: "sha256-sweep" };
         },
       };
-      const made = effectModules.testAdmission.createTestEffectCoordinator(options, { admission, adapter, contracts: contracts as never, ...(mode.limit === undefined ? {} : { effectsPerOutcome: mode.limit }) });
+      const made = effectModules.effectMode.createTestEffectCoordinator(options, { adapter, contracts: contracts as never, ...(mode.limit === undefined ? {} : { effectsPerOutcome: mode.limit }) });
       coordinator = made.coordinator;
       effects = made.effects;
+      const rules = mode.rules ?? "allow";
+      if (rules !== "none") made.effects.addPolicyRule(ALLOW_REPORT);
+      if (rules === "consent") made.effects.addPolicyRule(NEEDS_CONSENT);
+      owner = made.effects.claimDispatch();
+      reentry = { executionId: "", effectId: "" };
     }
     const who = harness.caller("fault", "tenant-a");
     const { executionId } = harness.accepted(coordinator.createExecution(who, create()));
@@ -382,7 +434,8 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
     if (scenario.bare !== true) {
       harness.accepted(coordinator.submitInput(who, { destination: executionId, requestKey: "outside-batch", kind: "update", payload: bytes({ newer: true }) }));
     }
-    const env: Env = { kernel: coordinator, driver, who, executionId, open, setupAnswer: null, effects, counts, later: null };
+    const env: Env = { kernel: coordinator, driver, who, executionId, open, setupAnswer: null, effects, owner, counts, later: null };
+    if (reentry !== null) reentry = { executionId, effectId: effectModules.dispatch.effectIdOf(executionId, open.activationId, "p0") };
     scenario.setup(env);
     const decide = scenario.callback;
     if (decide !== undefined && hook) {
@@ -425,11 +478,11 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
     // K2.1: the attempt probe runs last, so it changes nothing the probes above see.
     let effectsState: EffectsState | null = null;
     if (facadeOf !== null && effectsBefore !== null) {
-      const probe: { answer: unknown; decided: number; invoked: number }[] = [];
+      const probe: { answer: unknown; checked: number; invoked: number }[] = [];
       for (const key of probeKeys) {
         const before = { ...env.counts };
-        const answer = facadeOf.attemptEffect({ executionId: env.executionId, effectId: effectIdOf(env, key) });
-        probe.push({ answer, decided: env.counts.decided - before.decided, invoked: env.counts.invoked - before.invoked });
+        const answer = facadeOf.attemptEffect(ownerOf(env), { executionId: env.executionId, effectId: effectIdOf(env, key) });
+        probe.push({ answer, checked: env.counts.checked - before.checked, invoked: env.counts.invoked - before.invoked });
       }
       effectsState = { ...effectsBefore, probe };
     }

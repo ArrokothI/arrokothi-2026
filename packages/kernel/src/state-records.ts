@@ -8,7 +8,8 @@
  */
 
 import type { Activation, SubmissionGrant } from "./driver.ts";
-import type { ActionAttemptId, AttemptHandoff, EffectId } from "./effect-dispatch.ts";
+import type { PolicyRule } from "./admission.ts";
+import type { ActionAttemptId, AdmissionReceipt, AttemptHandoff, AttemptPolicy, ConsentRecord, DispatchOwner, EffectId, WithdrawalRecord } from "./effect-dispatch.ts";
 import type { CreationRequestId, InputId, Receipt } from "./identity.ts";
 import type { CancellationView, EmissionView, LosingOutcomeView, MailboxDisposition, RecoveryHistoryRecord, TerminalResultView } from "./inspection.ts";
 import type { ExecutionState } from "./lifecycle.ts";
@@ -67,11 +68,33 @@ export interface ActionAttempt {
   readonly attemptId: ActionAttemptId;
   readonly effectId: EffectId;
   readonly ordinal: number;
-  readonly admittedBy: string;
-  /** K2.2a: the contract check 2 answered `valid` with. */
+  /** K2.2a: the contract the one check answered `valid` with (K2.2b: check 2 is dropped). */
   readonly contract: string;
+  /** K2.2b: the dispatch epoch the commit checked and the arm asserted current. */
+  readonly dispatchEpoch: number;
+  /** K2.2b: the policy version and rule IDs read at the commit. */
+  readonly policy: AttemptPolicy;
+  /** K2.2b: the approval the commit used, or `null`. */
+  readonly consent: { readonly position: number } | null;
+  /** K2.2b: the admission receipt, at the acceptance position this row consumed. */
+  readonly receipt: AdmissionReceipt;
   handoff: AttemptHandoff;
   failure: string | null;
+}
+
+/**
+ * K2.2b: one authority scope's policy ledger. Replaced whole by each accepted change: a frozen record
+ * holding the version and the frozen rule list, in the order the rules were added.
+ */
+export interface PolicyLedger {
+  readonly version: number;
+  readonly rules: readonly PolicyRule[];
+}
+
+/** K2.2b: the coordinator's dispatch fence: the epoch and its current owner (`null` before any claim). */
+export interface DispatchFence {
+  readonly epoch: number;
+  readonly owner: DispatchOwner | null;
 }
 
 /** K2.2a: one permanent validation refusal of a committed intent. Never changes once recorded. */
@@ -201,6 +224,10 @@ export interface ExecutionRecord {
   readonly actionAttempts: ActionAttempt[];
   /** K2.2a: validation refusals, at most one per Effect, in recording order. */
   readonly actionRefusals: ActionRefusal[];
+  /** K2.2b: consent decisions, at most one per (Effect, contract), in acceptance order. */
+  readonly consents: ConsentRecord[];
+  /** K2.2b: withdrawals, at most one per Effect, in acceptance order. */
+  readonly withdrawals: WithdrawalRecord[];
   /** The number of plans applied to this Execution: the basis a plan names. In no view or answer. */
   version: number;
 }

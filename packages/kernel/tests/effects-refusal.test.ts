@@ -23,7 +23,7 @@ function assertNothingCreated(env: EffectKernel, open: Open, before: ReturnType<
   assert.deepEqual(after.pending, before.pending);
   assert.deepEqual({ ...after.view, refusals: [], losingOutcomes: [] }, { ...before.view, refusals: [], losingOutcomes: [] }, "nothing but the refusal record (and a CX-6 losing index entry) changed");
   assert.equal(after.view.wait, before.view.wait);
-  assert.equal(env.spies.decided.length, 0, "no admission call");
+  assert.equal(env.spies.checked.length, 0, "no contract check");
   assert.equal(env.spies.invoked.length, 0, "no adapter call");
   for (const key of ["p0", "p1", "p2"]) {
     assert.deepEqual(env.effects.attemptEffect({ executionId: open.executionId, effectId: effectIdOf(open.executionId, open.activationId, key) }), { attempted: false, reason: "unknown_effect" });
@@ -163,7 +163,7 @@ describe("design 02 § 7: an early refusal discloses no content", () => {
         const retained = accepted(env.kernel.inspect(author, opened.executionId)).refusals.at(-1);
         assert.ok(retained !== undefined);
         assert.doesNotMatch(retained.reason, CONTENT_CODES);
-        assert.equal(env.spies.decided.length + env.spies.invoked.length, 0);
+        assert.equal(env.spies.checked.length + env.spies.invoked.length, 0);
         assert.deepEqual(effectsOf(env, opened.executionId).intents, []);
       });
     }

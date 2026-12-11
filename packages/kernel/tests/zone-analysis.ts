@@ -29,7 +29,7 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { OPERATIONAL_MUTATIONS } from "./zone-inventory.ts";
+import { ACCESSOR_PLANNERS, OPERATIONAL_MUTATIONS } from "./zone-inventory.ts";
 
 export const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
 const REPOSITORY_ROOT = resolve(SOURCE_ROOT, "../../..");
@@ -1387,6 +1387,13 @@ const typeNameOf = (checker: ts.TypeChecker, expression: ts.Expression): string 
 /** The owner's class and its readers: a member access on one of these reads accepted state. */
 export const STATE_TYPES: ReadonlySet<string> = new Set(["KernelState", "ExecutionReader", "ExchangeReader", "EntryReader"]);
 
+/**
+ * The bases a planner may bind (`checkPlanner`): a reader's `version`, and (K2.2b, design B-01 §1.1) the
+ * coordinator-wide plans' own: a scope's policy ledger `version` and the dispatch fence's `epoch`, each
+ * frozen data the owner replaces whole.
+ */
+const BASIS_READS: ReadonlyMap<string, string> = new Map([...[...STATE_TYPES].map((type): [string, string] => [type, "version"]), ["PolicyLedger", "version"], ["DispatchFence", "epoch"]]);
+
 /** Whether `node` is a call of the owner's `apply`. */
 export const isApplyCall = (checker: ts.TypeChecker, node: ts.Node): node is ts.CallExpression =>
   ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "apply" && typeNameOf(checker, node.expression.expression) === "KernelState";
@@ -1697,12 +1704,12 @@ export function checkPlanner(zone: Zone, analysis: EffectAnalysis, fn: Fn, shape
   }
   if (binding !== undefined && ts.isVariableDeclaration(binding)) {
     const initializer = binding.initializer;
-    const isVersionRead = initializer !== undefined && ts.isPropertyAccessExpression(initializer) && initializer.name.text === "version" && STATE_TYPES.has(typeNameOf(checker, initializer.expression) ?? "");
+    const isVersionRead = initializer !== undefined && ts.isPropertyAccessExpression(initializer) && BASIS_READS.get(typeNameOf(checker, initializer.expression) ?? "") === initializer.name.text;
     if (!isVersionRead || (binding.parent.flags & ts.NodeFlags.Const) === 0 || enclosingFn(binding) !== fn) violations.push(`${name}: the basis is not a const binding of a reader's version`);
     const bound = binding.getStart();
     if (bound < lastForeign) violations.push(`${name}: binds its basis before its last callback`);
     ownNodes(fn, (node) => {
-      if (node.getStart() > lastForeign && node.getEnd() <= bound && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && STATE_TYPES.has(typeNameOf(checker, node.expression) ?? "")) {
+      if (node.getStart() > lastForeign && node.getEnd() <= bound && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && BASIS_READS.has(typeNameOf(checker, node.expression) ?? "")) {
         if (initializer === undefined || !(node.getStart() >= initializer.getStart() && node.getEnd() <= initializer.getEnd())) {
           violations.push(`${name}: reads accepted state after its last callback and before binding its basis: ${spelling(node).slice(0, 80)}`);
         }
@@ -2227,6 +2234,7 @@ export function mutationsOutsideHandOver(zone: Zone, analysis: EffectAnalysis, f
       if (ts.isCallExpression(node)) {
         const callee = calleeText(node);
         if (DELEGATIONS.has(callee) || REFUSAL_RECORDERS.has(callee) || REFUSAL_HELPERS.has(callee) || callee === "settle" || callee === "reportAttempt") return;
+        if (ownerName(node) === "<module>" && ACCESSOR_PLANNERS.has(callee)) return;
       }
       out.push(`${ownerName(node)}: changes accepted state outside a hand-over: ${spelling(node).slice(0, 100)}`);
     });

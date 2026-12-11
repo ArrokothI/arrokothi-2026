@@ -287,6 +287,13 @@ naming an `OPEN(...)` marker claim that one exists.
   in-process binding's choice, recorded in BASELINE `#outcome-acceptance-api`: an integer restarting at
   1 for each new exchange, advanced by exactly 1 per accepted takeover — an *implementation* choice,
   not architecture.
+- What an action-dispatch domain is, and how ownership and its epoch are represented —
+  `OPEN(implementation)` in `concepts/actions.md#admission-and-physical-action-attempt`, which defines
+  action-dispatch ownership (one owner per domain, an epoch only an explicit takeover advances, no
+  record or send under a superseded epoch) and makes whoever runs the dispatch loop a deployment role.
+  The in-process binding's choice, recorded in BASELINE `#admission-k22b`: one domain per coordinator,
+  an integer epoch and a capability object compared by identity, with no durable or cross-process
+  ownership. It is independent of the writer epoch.
 - How submission authority is represented — no `OPEN(...)` marker; the architecture fixes its
   per-attempt lifetime and its place in the acceptance order in
   `mechanisms/execution-cycle.md#submission-authority`, while the representation is each binding's
@@ -365,10 +372,10 @@ naming an `OPEN(...)` marker claim that one exists.
   Execution/Activation ↔ native run/session mapping a per-Driver declaration. K1.1's coordinator takes a
   single `driver` in `CoordinatorOptions`, which is an implementation choice of the in-memory profile,
   not a protocol rule.
-- Whether an **action dispatcher** is its own concept — `OPEN(unassigned)` in
-  `concepts/actions.md#admission-and-physical-action-attempt`.
 - Concrete policy/consent representation, grant language, remote policy backend, actual remote
-  freshness — K2 (`mechanisms/authority.md` preamble; K0/K1 promise none).
+  freshness — K2 (`mechanisms/authority.md` preamble; K0/K1 promise none). The in-process binding's
+  rule language, consent record and one policy contract are recorded in BASELINE #admission-k22b; its
+  limits, including no remote policy source and no freshness claim, are in `017-known-limitations.md`.
 - Driver-specific phase recovery guarantees — R1 (`mechanisms/recovery.md`, `integration.md`).
 - Persistent substrate selection (Temporal/Restate are *references, not selected dependencies*) —
   K3 (`MM/deployment.md#check-what-a-durable-substrate-retries-on-its-own`).

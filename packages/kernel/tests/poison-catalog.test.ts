@@ -32,7 +32,7 @@ import vm from "node:vm";
 import { refuseUnsupportedSurface, type DeliverySettlement, type ExecutionDriver } from "../src/index.ts";
 import { ExecutionCoordinator } from "./binding-facade.ts";
 import { boundaryValueIssues, canonicalize, isBoundaryValue, sameLogicalValue } from "../../sdk/src/internal/value-capture.ts";
-import { accepted, caller, createRequest, delayedDriver, observer, outcomeFor, recordOwn, recordingDriver, submissionFor, unsafeDriver } from "./harness.ts"; import { createTestEffectCoordinator, declareTestAdmission, type ActionReport, type EffectTestFacade } from "../src/test-admission.ts"; import type { ExecutionCoordinator as CoreCoordinator } from "../src/index.ts";
+import { accepted, caller, createRequest, delayedDriver, observer, outcomeFor, recordOwn, recordingDriver, submissionFor, unsafeDriver } from "./harness.ts"; import { createTestEffectCoordinator, type ActionReport, type DispatchOwner, type EffectTestFacade } from "../src/effect-mode.ts"; import type { ExecutionCoordinator as CoreCoordinator } from "../src/index.ts";
 import { createPoison, digest, type PoisonController, type PoisonMode } from "./sweep/poison.ts";
 import { DESCRIPTOR_FIELDS, zoneMemberNames } from "./sweep/zone-names.ts";
 
@@ -384,7 +384,7 @@ function effectCatalog(
     createTestEffectCoordinator(
       { driver: effectDriver },
       {
-        admission: declareTestAdmission("k21.catalog", (view) => (view.proposalKey === "deny" ? "deny" : "admit")),
+        // K2.2b: production admission (owner choice B-01); the policy and the dispatch owner are set up as windows below.
         // K2.2a: a port answering from its request alone, so no poison window reaches outside the Kernel.
         contracts: { check: (request: { readonly operation: string }) => (request.operation === "unknown" ? { verdict: "unknown_operation" } : { verdict: "valid", contract: "sha256-catalog" }) } as never,
         adapter: {
@@ -398,7 +398,7 @@ function effectCatalog(
   ) as { coordinator: CoreCoordinator; effects: EffectTestFacade };
   const ek = made.coordinator;
   const facade = made.effects;
-  const ecall = (label: string, work: () => unknown) => step(label, work, ek as never, who);
+  const ecall = (label: string, work: () => unknown) => step(label, work, ek as never, who); const policyRule = (ruleId: string, kind: string, extra: Record<string, unknown> = {}) => ({ ruleId, contract: "arrokothi.policy/k2.2b/1", scope: "tenant-a", kind, operation: "publish_report", ...extra });
   const effectId = accepted(
     ek.createExecution(who, {
       creationKey: "effects",
@@ -423,20 +423,20 @@ function effectCatalog(
     ek.submitOutcome(who, effectOutcome(firstOpen, { effects: proxy([proposal("p0")], { getOwnPropertyDescriptor: (target, key) => { if (key === "0") throw new Error("no element"); return plainOwn(target, key); } }) }), firstGrant),
   );
   // K2.2a: a fourth intent names an operation the port does not know, so its attempt is refused.
-  const intents = () => [proposal("p0"), proposal("p1"), proposal("deny"), proposal("refuse", { operation: "unknown" })];
+  const intents = () => [proposal("p0"), proposal("p1"), proposal("deny", { operation: "unallowed_operation" }), proposal("refuse", { operation: "unknown" })]; // K2.2b: no rule allows `deny`'s operation
   ecall("submitOutcome (Effect mode): four intents", () => ek.submitOutcome(who, effectOutcome(firstOpen, { effects: intents() }), firstGrant));
   ecall("submitOutcome (Effect mode): exact replay", () => ek.submitOutcome(who, effectOutcome(firstOpen, { effects: intents() }), firstGrant));
   ecall("inspectEffects", () => facade.inspectEffects(who, effectId));
   ecall("inspectEffects: hidden from another scope", () => facade.inspectEffects(caller("elsewhere", "tenant-b"), effectId));
-  const pendingKeys = ecall("pendingEffects", () => facade.pendingEffects()) as { executionId: string; effectId: string }[];
-  ecall("attemptEffect: admitted", () => facade.attemptEffect(pendingKeys[0] as never));
-  ecall("attemptEffect: already attempted", () => facade.attemptEffect(pendingKeys[0] as never));
-  ecall("attemptEffect: withheld", () => facade.attemptEffect(pendingKeys[2] as never));
-  ecall("attemptEffect: an unknown Effect", () => facade.attemptEffect({ executionId: effectId, effectId: "no-such-effect" }));
-  ecall("attemptEffect: an unobservable key", () => facade.attemptEffect(proxy({ executionId: effectId, effectId: "x" }, { getOwnPropertyDescriptor: () => { throw new Error("unobservable"); } }) as never));
-  ecall("attemptEffect: a second attempt pending", () => facade.attemptEffect(pendingKeys[1] as never));
-  ecall("attemptEffect: a refusal verdict recorded", () => facade.attemptEffect(pendingKeys[3] as never));
-  ecall("attemptEffect: answered from the recorded refusal", () => facade.attemptEffect(pendingKeys[3] as never));
+  const pendingKeys = ecall("pendingEffects", () => facade.pendingEffects()) as { executionId: string; effectId: string }[]; const owner = ecall("claimDispatch", () => facade.claimDispatch()) as DispatchOwner; ecall("addPolicyRule: an allow", () => facade.addPolicyRule(policyRule("allow-report", "allow"))); ecall("addPolicyRule: an identical re-add", () => facade.addPolicyRule(policyRule("allow-report", "allow"))); ecall("addPolicyRule: a malformed rule", () => facade.addPolicyRule({ ruleId: 7 })); ecall("addPolicyRule: a Proxy rule", () => facade.addPolicyRule(proxy(policyRule("p", "allow"), {}))); ecall("inspectPolicy", () => facade.inspectPolicy("tenant-a"));
+  ecall("attemptEffect: admitted", () => facade.attemptEffect(owner, pendingKeys[0] as never));
+  ecall("attemptEffect: already attempted", () => facade.attemptEffect(owner, pendingKeys[0] as never));
+  ecall("attemptEffect: denied by policy", () => facade.attemptEffect(owner, pendingKeys[2] as never));
+  ecall("attemptEffect: an unknown Effect", () => facade.attemptEffect(owner, { executionId: effectId, effectId: "no-such-effect" }));
+  ecall("attemptEffect: an unobservable key", () => facade.attemptEffect(owner, proxy({ executionId: effectId, effectId: "x" }, { getOwnPropertyDescriptor: () => { throw new Error("unobservable"); } }) as never));
+  ecall("attemptEffect: a second attempt pending", () => facade.attemptEffect(owner, pendingKeys[1] as never));
+  ecall("attemptEffect: a refusal verdict recorded", () => facade.attemptEffect(owner, pendingKeys[3] as never));
+  ecall("attemptEffect: answered from the recorded refusal", () => facade.attemptEffect(owner, pendingKeys[3] as never));
   ecall("report.failed: a reason that is not text", () => (reports[0] as ActionReport).failed({ message: "object" }));
   ecall("report.handedOff: after the failure (inert)", () => (reports[0] as ActionReport).handedOff());
   ecall("report.handedOff: the other attempt", () => (reports[1] as ActionReport).handedOff());
@@ -446,5 +446,5 @@ function effectCatalog(
   ecall("submitOutcome (Effect mode): a wait bound to an Effect", () =>
     ek.submitOutcome(who, effectOutcome(secondOpen, { effects: [proposal("p2")], next: { step: "await", wait: { dependencies: [{ effect: "p2" }] } } }), secondGrant),
   );
-  ecall("inspectEffects: with bindings and attempts", () => facade.inspectEffects(who, effectId));
+  ecall("inspectEffects: with bindings and attempts", () => facade.inspectEffects(who, effectId)); const waited = (ecall("pendingEffects: the wait's Effect", () => facade.pendingEffects()) as { executionId: string; effectId: string }[]).at(-1) as { executionId: string; effectId: string }; const approver = { ...who, approveScopes: ["tenant-a"] }; const withdrawer = { ...who, cancelScopes: ["tenant-a"] }; const consentOf = (decision: string) => ({ ...waited, contract: "sha256-catalog", decision }); ecall("decideConsent: an approval", () => facade.decideConsent(approver, consentOf("approve"))); ecall("decideConsent: a repeated decision", () => facade.decideConsent(approver, consentOf("deny"))); ecall("decideConsent: a malformed decision", () => facade.decideConsent(approver, consentOf("maybe"))); ecall("decideConsent: without approve power", () => facade.decideConsent(who, consentOf("approve"))); ecall("withdrawEffect: a pending Effect", () => facade.withdrawEffect(withdrawer, pendingKeys[2] as never)); ecall("withdrawEffect: repeated", () => facade.withdrawEffect(withdrawer, pendingKeys[2] as never)); ecall("withdrawEffect: an attempted Effect", () => facade.withdrawEffect(withdrawer, pendingKeys[0] as never)); ecall("attemptEffect: withdrawn", () => facade.attemptEffect(owner, pendingKeys[2] as never)); const successor = ecall("claimDispatch: a successor", () => facade.claimDispatch()) as DispatchOwner; ecall("attemptEffect: a superseded owner", () => facade.attemptEffect(owner, waited)); ecall("attemptEffect: admitted under an approval", () => facade.attemptEffect(successor, waited)); ecall("removePolicyRule", () => facade.removePolicyRule("tenant-a", "allow-report")); ecall("removePolicyRule: an unknown rule", () => facade.removePolicyRule("tenant-a", "allow-report"));
 }
