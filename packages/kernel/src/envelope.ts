@@ -241,29 +241,29 @@ export function acceptActivationIdentity(value: unknown, label: string, issues: 
  * likewise owns no text field. An own accessor still runs — a `get bound()` is the allowed caller
  * observation the single-observation rule already accounts for — and its throw maps the same way.
  */
-export function observeOwn(holder: unknown, key: string): { readonly observed: unknown; readonly threw: boolean } {
+export function observeOwn(holder: unknown, key: string): { readonly present: boolean; readonly observed: unknown; readonly threw: boolean } {
   try {
-    if (holder === null || holder === undefined) return { observed: undefined, threw: false };
-    if (typeof holder !== "object" && typeof holder !== "function") return { observed: undefined, threw: false };
+    if (holder === null || holder === undefined) return { present: false, observed: undefined, threw: false };
+    if (typeof holder !== "object" && typeof holder !== "function") return { present: false, observed: undefined, threw: false };
     // Own-descriptor first, never an ordinary read for the existence question: the descriptor
     // reports without invoking anything, and only an owned position may proceed to the read.
     // A Proxy's traps may throw here; that is the same observation failure as a throwing getter.
-    if (PrimordialGetOwnPropertyDescriptor(holder, key) === undefined) return { observed: undefined, threw: false };
+    if (PrimordialGetOwnPropertyDescriptor(holder, key) === undefined) return { present: false, observed: undefined, threw: false };
     // Owned, so the prototype chain is no longer on the path: own data answers directly and an
     // own accessor runs with the holder as receiver — the same single observation as before.
-    return { observed: (holder as Record<string, unknown>)[key], threw: false };
+    return { present: true, observed: (holder as Record<string, unknown>)[key], threw: false };
   } catch {
-    return { observed: undefined, threw: true };
+    return { present: false, observed: undefined, threw: true };
   }
 }
 
-export function observeField(holder: unknown, key: string, label: string, issues: LocatedIssue[]): { readonly observed: unknown; readonly ok: boolean } {
+export function observeField(holder: unknown, key: string, label: string, issues: LocatedIssue[]): { readonly present: boolean; readonly observed: unknown; readonly ok: boolean } {
   const seen = observeOwn(holder, key);
   if (seen.threw) {
     appendIssue(issues, { path: label, code: "unstable_representation", message: `request field ${label} could not be observed` });
-    return { observed: undefined, ok: false };
+    return { present: false, observed: undefined, ok: false };
   }
-  return { observed: seen.observed, ok: true };
+  return { present: seen.present, observed: seen.observed, ok: true };
 }
 
 const PrimordialObjectPrototype = Object.prototype;
@@ -290,18 +290,20 @@ const PrimordialGetPrototypeOf = Object.getPrototypeOf;
  * directly. Required host members (`namespace`, `scopes`, `driver`, `deliver`) are owned by
  * contract and are read ordinarily: an ambient member cannot shadow one the host supplies.
  */
-export function hostMember(holder: object, key: string): unknown {
+export function hostMember(holder: object, key: string, mode: "value" | "presence" = "value"): unknown {
   let current: object | null = holder;
   while (current !== null && current !== PrimordialObjectPrototype && current !== PrimordialFunctionPrototype) {
     const descriptor = PrimordialGetOwnPropertyDescriptor(current, key);
     if (descriptor !== undefined) {
+      // A retired option is invalid by name alone, even for an accessor with no getter.
+      if (mode === "presence") return true;
       if (isDataDescriptor(descriptor)) return descriptorValue(descriptor);
       const getter = descriptorGetter(descriptor);
       return typeof getter === "function" ? PrimordialReflectApply(getter, holder, []) : undefined;
     }
     current = PrimordialGetPrototypeOf(current) as object | null;
   }
-  return undefined;
+  return mode === "presence" ? false : undefined;
 }
 
 /**

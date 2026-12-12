@@ -219,13 +219,24 @@ describe("design 02 § 5: the admission re-entry guard is finite", () => {
     assert.equal(attempt(env, open, e1!).attempted, true);
   });
 
-  test("DB01-CHK-04: a port or adapter method replaced after installation is never called", () => {
+  test("DB01-CHK-04: a port or adapter method replaced after installation is never read or called", () => {
     const env = effectKernel();
     const open = openExchange(env);
     const [e1] = propose(env, open, ["p0"]);
-    (env.contracts as { check: unknown }).check = () => assert.fail("the replaced check ran");
-    (env.adapter as { invoke: unknown }).invoke = () => assert.fail("the replaced invoke ran");
-    assert.equal(attempt(env, open, e1!).attempted, true);
+    const reads: string[] = [];
+    const calls: string[] = [];
+    for (const [holder, key] of [[env.contracts, "check"], [env.adapter, "invoke"]] as const) {
+      Object.defineProperty(holder, key, {
+        get() {
+          reads.push(key);
+          return () => calls.push(key);
+        },
+      });
+    }
+    const answer = attempt(env, open, e1!);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(calls, []);
+    assert.equal(answer.attempted, true);
     assert.equal(env.spies.checked.length, 1, "the check installed at construction ran");
     assert.equal(env.spies.invoked.length, 1, "the adapter installed at construction ran");
   });

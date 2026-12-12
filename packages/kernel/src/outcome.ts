@@ -487,8 +487,8 @@ function captureEffects(
     const rootIssues: LocatedIssue[] = [];
     const input = inputField.ok ? acceptRoot(inputField.observed, `${label}.input`, rootIssues) : null;
     // K2.2b: the two optional coordinates, each observed once; absent is `null`, unusable is `undefined`.
-    const account = optionalText(element as object, "account", `${label}.account`, issues);
-    const resourceVersion = optionalText(element as object, "resourceVersion", `${label}.resourceVersion`, issues);
+    const account = coordinateText(element as object, "account", `${label}.account`, issues);
+    const resourceVersion = coordinateText(element as object, "resourceVersion", `${label}.resourceVersion`, issues);
     refuseUnknownFields(element as object, EFFECT_FIELDS, label, issues);
     if (!keyField.ok || !familyField.ok || !operationField.ok || !revisionField.ok || !inputField.ok || account === undefined || resourceVersion === undefined) continue;
     const keyOk = acceptIdentityText(keyField.observed, `${label}.proposalKey`, issues);
@@ -547,6 +547,14 @@ function coordinatesPresent(effects: readonly CapturedEffect[]): boolean {
 function missing(label: string, issues: LocatedIssue[]): false {
   appendIssue(issues, { path: label, code: "missing_field", message: `${label} is required` });
   return false;
+}
+
+/** Effect coordinates distinguish omission from a supplied undefined. Waits keep their original rule. */
+function coordinateText(holder: object, key: string, label: string, issues: LocatedIssue[]): string | null | undefined {
+  const field = observeField(holder, key, label, issues);
+  if (!field.ok) return undefined;
+  if (!field.present) return null;
+  return acceptIdentityText(field.observed, label, issues) ? (field.observed as string) : undefined;
 }
 
 /** One optional identity-text field of a wait entry: absent is `null`. `undefined` when it is unusable. */

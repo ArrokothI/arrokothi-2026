@@ -21,8 +21,8 @@
  * ## Cost
  *
  * One decision over R rules with lists of at most a accounts and v revisions, comparing identity text of
- * at most L code units, is O(R·(a+v)·L), plus O(k²·L) to sort the k cited IDs (k ≤ R; insertion sort,
- * no built-in sort reached). Every size is set by the trusted host's administration (017).
+ * at most L code units (L ≥ 1), costs O((1 + R·(1+a+v) + k²)·L) with k cited IDs
+ * (k ≤ R, insertion sort). The host sets the rules. Accepted proposals supply the request text.
  */
 
 import { identityTextIssue, isProxyValue } from "./canonical-bytes.ts";

@@ -8,10 +8,10 @@
  * operation, the answer the operation returns. The answer is a fresh container the caller receives, so it
  * is the one member left unfrozen; the owner never reads it and never retains it.
  *
- * Each plan names the Execution it changes and the version of that Execution it was formed against
- * (`basis`). The owner refuses a plan whose Execution has changed since, so a plan cannot be applied to
- * state it was not decided on. The coordinator forms its plans after its last callback (caller accessor,
- * host member or Driver callback) and applies them before the next one.
+ * The basis is the Execution version for an existing Execution, zero with a free key for creation,
+ * the scope version for a policy change or the dispatch epoch for a claim. The owner rejects stale
+ * bases. The coordinator forms its plans after its last callback (caller accessor, host member or
+ * Driver callback) and applies them before the next one.
  *
  * This module cannot name the owner's mutable records (`state-records.ts`): a plan type therefore cannot
  * hold one. It also holds the hold helpers that both the coordinator's answers and the owner's inspection
@@ -524,8 +524,8 @@ export interface LosingOutcomePlan {
 }
 
 /**
- * K2.1: one physical attempt of a committed intent, admitted by the test admission and recorded before
- * the adapter is invoked. It consumes no acceptance position and mints no receipt (owner choice 01, decision 9).
+ * One admission of a committed intent before invocation. The row takes one acceptance position
+ * and one internal receipt (K2.2b owner choice B-01, decision 3). Reports and duplicates take neither.
  */
 export interface ActionAttemptPlan {
   readonly kind: "action_attempt";

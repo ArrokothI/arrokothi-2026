@@ -104,7 +104,7 @@ export function createTestEffectCoordinator(
   configuration: TestEffectConfiguration,
 ): { readonly coordinator: ExecutionCoordinator; readonly effects: EffectTestFacade } {
   // K2.2b (owner choice B-01, Q6): a stale `admission` configuration is refused, not ignored.
-  if (hostMember(configuration, "admission") !== undefined) {
+  if (hostMember(configuration, "admission", "presence")) {
     throw new PrimordialRangeError("Effect mode has no test admission: K2.2b admits through policy rules, consent and the dispatch owner");
   }
   const access = effectModeAccess();

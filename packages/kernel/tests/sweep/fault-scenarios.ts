@@ -357,7 +357,7 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
     { name: "K2.1 attempt: an unknown Effect", control: "attemptEffect", expect: "accepted", answer: "unknown_effect", exit: ["#attemptEffect", "unknown_effect"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: attemptCall("nope") },
     { name: "K2.1 attempt: the Execution ended", control: "attemptEffect", expect: "accepted", answer: "execution_ended", exit: ["#attemptEffect", "execution_ended"], setup: (env) => { proposeInSetup("p0")(env); cancel(env); }, effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
 
-    // -- K2.2a (design A-01 §1.3): the operation-contract checks around the test admission ----------
+    // -- K2.2a refusal and unavailability at the single contract check (K2.2b, Q4) --
     { name: "K2.2a attempt: refused, the input fails its contract", control: "attemptEffect", expect: "accepted", answer: "refused", exit: ["#attemptEffect", "refused"], setup: proposeInSetup("p0"), effectMode: { contract: "refuse" }, probe: ["p0"], call: attemptCall("p0") },
     { name: "K2.2a attempt: refused, an unknown operation", control: "attemptEffect", expect: "accepted", answer: "refused", exit: ["#attemptEffect", "refused"], setup: (env) => answerOutcome(env, { effects: [{ ...eff("p0"), operation: "unknown" }] }), effectMode: {}, probe: ["p0"], call: attemptCall("p0") },
     { name: "K2.2a attempt: an unusable contract answer", control: "attemptEffect", expect: "accepted", answer: "contract_unavailable", exit: ["#attemptEffect", "contract_unavailable"], setup: proposeInSetup("p0"), effectMode: { contract: "unusable" }, probe: ["p0"], call: attemptCall("p0") },

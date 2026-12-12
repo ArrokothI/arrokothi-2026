@@ -383,13 +383,13 @@ These are this in-process binding's choices where the architecture leaves the re
   not durable.
 - **Plans and one state owner** (COORD-REFACTOR-01; same owner): the coordinator never writes accepted
   state. It reads Executions through read-only readers and hands each decision to `KernelState`
-  (`state.ts`) as one frozen, data-only plan of a closed union (creation, input, dispatch, delivery,
-  settlement, Outcome, takeover, control, refusal) that carries the decision's records and its answer.
-  `KernelState` holds the records in private fields, is the only module that builds or changes them,
-  and applies each plan in two phases: it prepares without changing anything, then commits the arm's
-  declared statements in the order the transactions above fix. Each plan names the Execution version it
-  was formed against, bound after the method's last caller, host or Driver callback, and the owner
-  refuses a plan whose Execution has changed since; Driver delivery runs after `apply`, and each Driver
+  (`state.ts`) as one frozen, data-only member of the closed [Plan union](../../packages/kernel/src/plan.ts).
+  The state owner checks the plan's basis and prepares its records before committing the arm's writes.
+  Creation requires basis zero and an unused creation key. Changes to an existing Execution use its
+  version. A policy change uses the scope version and a dispatch claim uses the coordinator epoch,
+  so both can precede the first Execution. Admission also checks the scope version and dispatch epoch.
+  Planners bind the basis after their last callback. The owner refuses stale plans and advances
+  the affected version or epoch on commit. Driver delivery runs after `apply` and each Driver
   report forms its own settlement plan. Behaviour without engine faults is unchanged. One bounded
   exception ([owner choice 01](work/COORD-REFACTOR-01/owner-choice-01.md)): a decision or report whose
   build faults commits nothing, so a faulting `dispatch` or `submitInput` consumes no acceptance position
@@ -649,8 +649,8 @@ coordinator. `index.ts` re-exports nothing from it, the package `exports` map re
 and `ExecutionCoordinator` gains no method or option; `packages/kernel/tests/effects-surface.test.ts`
 pins the entry's runtime exports, the class's members and the exported declaration surface against
 base B. K2.2b removed the test admission (`declareTestAdmission`, its brand and the row's `admittedBy`).
-A configuration that still names `admission` is a `RangeError`, so a stale caller fails loudly instead
-of running without its hook.
+Any `admission` descriptor on the configuration or its host prototypes below the built-in roots
+causes a `RangeError`, including a data property set to `undefined`. No getter is needed.
 
 - **Proposals.** `effects` holds `{ proposalKey, family, operation, operationRevision, input }`, and
   (K2.2b) the optional identity-text members `account` and `resourceVersion` ([Admission](#admission-k22b)
@@ -856,10 +856,15 @@ approval, the next attempt calls the port again.
 
 **Withdrawal.** `withdrawEffect(caller, { executionId, effectId })` needs visibility and the cancel power
 (`cancelScopes`). Answers, in order: the unknown-destination refusal; `unknown_effect`;
-`not_authorized`; a repeat returns the original record; `execution_ended`, `not_committed`, `refused`.
-After admission it answers `may_have_acted` with the attempt ID and receipt and records nothing.
-Otherwise the withdrawal is recorded and is permanent: every later attempt answers `withdrawn`, and the
-Effect is not pending. Ordinary input, such as a correction message, withdraws nothing.
+`not_authorized`. A repeat returns the original withdrawal. If admission won, the answer is
+`may_have_acted` with the original attempt ID and receipt even after termination. This writes nothing
+([owner choice B-02](work/K2.2/owner-choice-b-02.md), decision 2). With neither record, check
+`execution_ended`, `not_committed`, then `refused`. Otherwise the withdrawal is permanent and removes
+the Effect from pending work. A live attempt under current ownership then answers `withdrawn`.
+Ordinary input, such as a correction message, withdraws nothing.
+
+Both controls finish reading the caller's powers and namespace before binding the Execution version
+and checking repeats and eligibility. A nested decision during attribution therefore counts first.
 
 **Dispatch ownership.** This binding's answer to the
 [`OPEN(implementation)` marker](../../mental-model/concepts/actions.md#admission-and-physical-action-attempt):
@@ -876,7 +881,8 @@ writes nothing unless that epoch is current. The fence is in-memory and independ
 dispatchEpoch, policy: { scope, version, allows, attenuations }, consent: { position } | null, receipt,
 handoff, failure, evidence: "none" }`. `dispatchEpoch` is host-only; it is not in the view. The receipt is
 an internal `AdmissionReceipt` `{ boundary: "effect_admission", token: "adm:<executionId>:<position>",
-position }`, minted only by `mintAdmissionReceipt`.
+position }`, minted only by `mintAdmissionReceipt`. It stays on the attempt in `inspectEffects`.
+The public `ExecutionView.receipts` lists only public boundaries.
 
 The apply arm re-asserts each check and writes nothing if one fails:
 - the Execution is not terminal and the intent is committed;
@@ -894,36 +900,46 @@ reports and duplicate attempts take none, and K2.2a's validation refusal keeps n
 part appended to the Outcome identity: `effect-coordinates`, then for each Effect its index and, for each
 coordinate, a tag (`absent` or `present`) and its text. An Outcome naming neither therefore packs
 byte-identically to base B. The SHA-256 of six such identities is pinned (manifest rows `CI-B.*`), and no
-K0, K0-candidate, K1 or K2.1 identity fixture changed. Absent differs from every text, the empty text
-included, and each coordinate stays with its own Effect. Changed coordinates under an accepted Activation
+K0, K0-candidate, K1 or K2.1 identity fixture changed. An own coordinate must yield identity text on its
+single read. A supplied `undefined` is malformed. Absence differs from every text, including empty
+text. Each coordinate stays with its own Effect. Changed coordinates under an accepted Activation
 are a `duplicate_conflict`. The values are stored and forwarded exactly; the operation schema and its
 contract still cover `input` only.
 
-**Work bound.** No step has a fuel or time limit, and none is claimed: no fixed latency and no safety
-for unbounded hostile input. The symbols, all per Execution unless stated:
-- N intents, A attempts, F validation refusals, W withdrawals and C consent records;
-- the scope's R rules, each with lists of at most `a` accounts and `v` revisions;
-- L, the longest identity text compared.
+**Work bound.** Count Kernel operations with expected map lookup and amortized array append
+(017 L-06). Exclude foreign work in getters, the port (L-51) and the adapter, including nested calls,
+which count separately. Use the largest sizes reached during the call.
 
-One `attemptEffect`, excluding the port (L-51) and the adapter:
-- scans the intents, attempts, refusals and withdrawals at entry, at the commit and in the apply arm;
-- scans the consents at the commit and in the arm, and walks the nested guard frames;
-- decides over the R rules, then sorts the cited IDs by insertion sort, quadratic in their number;
-- reads the port's answer, bounded at 8 issues of 512 scalar values.
+- H accepted Outcomes, including those with zero Effects, N intents, A attempts, F validation
+  refusals, W withdrawals, C consent decisions and B wait bindings per Execution.
+- D active contract-check guard frames across the coordinator, including other Executions.
+- R rules in the scope with at most a accounts and v revisions per rule, including the proposed
+  list sizes when adding. K counts own keys enumerated on a supplied rule, even if malformed.
+- S counts caller visibility and power entries scanned plus host prototype steps.
+- L is at least one and covers the longest text examined or built in UTF-16 code units, including
+  supplied keys, diagnostics before rejection, rules, contract text, packed guard keys and derived IDs.
+  A trusted namespace has no semantic length cap. Engine allocation limits still apply.
 
-That totals O((N + A + F + W + C)·L + R·(a + v)·L + R²·L). The other entries:
-- `decideConsent` and `withdrawEffect` make the same scans plus the caller's approve or cancel scopes;
-- `addPolicyRule` validates in O((a² + v²)·L), then compares and copies the ledger in O(R·(a + v)·L);
-- `inspectPolicy` sorts in O(R²·L);
-- `pendingEffects` costs O(N·(A + F + W)·L) per Execution.
+Each `intentOf` first visits H Outcomes and copies N intent references before searching them.
+A successful attempt collects five times across entry, request construction, recheck, decision
+and apply. At fixed N = 1, adding 0, 16 or 64 empty Outcomes gives 5, 85 or 325 visits.
+The guard compares up to D keys. The decision scans the rules and lists, then insertion-sorts
+the cited IDs. Reading a port answer includes validating up to eight issues, each limited to
+512 scalars on success. The upper bounds include work when lists are empty.
 
-Two distinct assumptions keep these sizes in range:
-- **Trusted policy administration.** Policy administration is a trusted host entry, so R, `a` and `v`
-  are whatever the host chose.
-- **Accepted-value limits.** These limits and `effectsPerOutcome` bound L and each Outcome's
-  contribution. The number of accepted Outcomes, and so N, A, W and C, still grows with the Execution's
-  history. An accepted Outcome is Runtime-proposed content whose values were validated, not policy
-  authority.
+| Entry | Kernel work |
+|---|---|
+| `attemptEffect` | O(H + (1 + N + A + F + W + C + D + R·(1 + a + v) + R²)·L) |
+| `decideConsent`, `withdrawEffect` | O(H + (1 + S + N + A + F + W + C)·L) |
+| `pendingEffects` | O(1) plus O(H + (1 + N·(1 + A + F + W))·L) per Execution, including listing and lookup |
+| `inspectEffects` | O(H + (1 + S + N + B + A + F + W + C)·L) |
+| `addPolicyRule` | O((1 + K + a² + v² + R·(1 + a + v))·L) |
+| `removePolicyRule`, `inspectPolicy` | O((1 + R)·L) and O((1 + R²)·L) respectively |
+| `claimDispatch` | O(1) |
+
+Trusted policy administration controls rule sizes. Accepted-value limits and `effectsPerOutcome`
+constrain Runtime proposals per Outcome. They confer no policy authority and cap neither retained
+history nor coordinator nesting. There is no index for intents, fuel limit or timing guarantee (L-58).
 
 **Entries.** Host entries, with no caller: `pendingEffects`, `attemptEffect`, `claimDispatch`,
 `addPolicyRule`, `removePolicyRule` and `inspectPolicy`. Caller entries: `inspectEffects`, `decideConsent`

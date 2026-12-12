@@ -38,12 +38,12 @@
  * - `cancelExecution`: one cancellation decision, shared with the Execution deadline's expiry, then a
  *   request to the Driver.
  *
- * K2.1 adds Effect intents, only for a coordinator the internal test factory (`test-admission.ts`)
+ * K2.1 adds Effect intents, only for a coordinator the internal test factory (`effect-mode.ts`)
  * switches into Effect mode; every coordinator the public entry builds stays in K1 mode and refuses an
  * Effect whole, as before. In Effect mode an accepted Outcome's intents and their provisional wait
  * bindings are retained in its replay record, so the commit's one replay-index insert installs them; a
- * host-pumped dispatcher on the internal facade attempts a committed intent once, behind the named test
- * admission, recording the attempt before the adapter runs (designs 01 and 02 of `work/K2.1/`).
+ * host-pumped dispatcher on the internal facade attempts a committed intent once, under current dispatch ownership,
+ * policy and consent, recording admission and its receipt before the adapter runs (K2.2b).
  *
  * ## What this coordinator is not
  *
@@ -98,9 +98,9 @@
   * This class decides; it never writes accepted state. Every Execution record lives in `KernelState`
   * (`state.ts`), which this class reads through read-only readers and changes only by handing it one
   * plan (`plan.ts`) per decision: the decision's records and its answer, all built before `apply` runs.
-  * A refusal that names a visible Execution is a plan too. Each plan names the Execution version it was
-  * formed against, bound after the method's last caller, host or Driver callback, and the owner refuses a
-  * plan whose Execution has changed since. Driver delivery runs after `apply`; a Driver report forms and
+  * A refusal that names a visible Execution is a plan too. Existing Executions use their version.
+  * Creation checks an unused key, policy changes use the scope version and dispatch claims use the epoch.
+  * The owner rejects stale bases. Driver delivery runs after `apply` and a Driver report forms and
   * applies its own plan. The rules above about building before applying are therefore the owner's
   * commit order, and a decision whose build faults commits nothing (owner choice 01).
   */
@@ -3100,7 +3100,8 @@ export class ExecutionCoordinator {
     const intent = typeof effectId === "string" ? record.intent(effectId) : null;
     if (intent === null) return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "unknown_effect" as const }));
     if (!mayApproveScope(approver, record.scope)) return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "not_authorized" as const }));
-    // The approve-power read may run a host accessor; the basis is bound after it (K1.2-DEC-19).
+    // Attribution can reenter too. Bind the basis and decide against the live reader only afterwards.
+    const namespace = approver.namespace;
     const basis = record.version;
     const contract: unknown = contractSeen.threw ? undefined : contractSeen.observed;
     const decision: unknown = decisionSeen.threw ? undefined : decisionSeen.observed;
@@ -3115,7 +3116,7 @@ export class ExecutionCoordinator {
       effectId: intent.effectId,
       contract,
       decision,
-      approver: approver.namespace,
+      approver: namespace,
       position: record.nextAcceptancePosition,
       operation: intent.operation,
       operationRevision: intent.operationRevision,
@@ -3132,8 +3133,8 @@ export class ExecutionCoordinator {
   /**
    * Withdraws one pending Effect (design B-01 §1.5): visibility and the cancel power. The answers, in
    * order: the unknown-destination refusal; `unknown_effect`; `not_authorized`; a repeat returns the
-   * original record; `execution_ended`, `not_committed`, `refused`; after admission `may_have_acted` with
-   * the attempt's ID and receipt, recording nothing. Otherwise the withdrawal takes the next acceptance
+   * original record; admission returns `may_have_acted` with its attempt ID and receipt even after termination
+   * (owner choice B-02); then `execution_ended`, `not_committed`, `refused`. Otherwise it takes the next acceptance
    * position and every later attempt answers `withdrawn`.
    */
   #withdrawEffect(caller: AuthenticatedCaller, key: unknown): Result<WithdrawAnswer, RefusalRecord> {
@@ -3146,18 +3147,19 @@ export class ExecutionCoordinator {
     const intent = typeof effectId === "string" ? record.intent(effectId) : null;
     if (intent === null) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "unknown_effect" as const }));
     if (!mayCancelScope(caller, record.scope)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "not_authorized" as const }));
-    // The cancel-power read may run a host accessor; the basis is bound after it (K1.2-DEC-19).
+    // Attribution can reenter too. Bind the basis and decide against the live reader only afterwards.
+    const namespace = caller.namespace;
     const basis = record.version;
     const repeated = record.withdrawal(intent.effectId);
     if (repeated !== null) return ok(PrimordialObjectFreeze({ withdrawn: true as const, repeated: true, withdrawal: repeated }));
-    if (isTerminal(record.state)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "execution_ended" as const }));
-    if (!record.committed(intent)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "not_committed" as const }));
-    if (record.refused(intent.effectId)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "refused" as const }));
     const admitted = record.admission(intent.effectId);
     if (admitted !== null) {
       return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "may_have_acted" as const, attemptId: admitted.attemptId, receipt: admitted.receipt }));
     }
-    const withdrawal: WithdrawalRecord = PrimordialObjectFreeze({ effectId: intent.effectId, withdrawer: caller.namespace, position: record.nextAcceptancePosition });
+    if (isTerminal(record.state)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "execution_ended" as const }));
+    if (!record.committed(intent)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "not_committed" as const }));
+    if (record.refused(intent.effectId)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "refused" as const }));
+    const withdrawal: WithdrawalRecord = PrimordialObjectFreeze({ effectId: intent.effectId, withdrawer: namespace, position: record.nextAcceptancePosition });
     const answer: Result<WithdrawAnswer, RefusalRecord> = ok(PrimordialObjectFreeze({ withdrawn: true as const, repeated: false, withdrawal }));
     const plan: ActionWithdrawalPlan = PrimordialObjectFreeze({ kind: "action_withdrawal" as const, executionId: record.executionId, basis, withdrawal });
     this.#state.apply(plan);

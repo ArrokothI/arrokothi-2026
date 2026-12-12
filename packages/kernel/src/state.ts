@@ -9,17 +9,17 @@
  *
  * ## Apply
  *
- * Each plan kind has one arm with two phases. **Prepare** resolves the Execution, checks that it is
- * still at the version the plan was formed against (`basis`), resolves positions and builds the owner's
+ * Each plan kind has one arm with two phases. **Prepare** checks the basis (Execution version,
+ * unused creation key with basis zero, scope version or dispatch epoch), resolves positions and builds the owner's
  * mutable containers from plan data; an arm that changes a governed field builds and admits its successor
  * there too (*The successor check*, below). Nothing that existed before changes. **Commit** then appends the
  * prepared values and makes plain writes, in the order the accepted transactions fix (K1.2-DEC-10,
  * correction DEC-9). No caller, host or Driver code runs anywhere in `apply`: a plan holds no function,
  * and this module reaches none of the modules that observe caller state or hold the Driver.
  *
- * Every state change goes through `apply`, and every arm advances the Execution's version, so a plan
- * formed before some other change to its Execution is refused rather than applied to state it was not
- * decided on. Correct coordinator code never trips that check: it forms each plan after its last callback
+ * Each accepted plan advances its own version or epoch. Policy changes and dispatch claims can precede
+ * every Execution. Admission also checks the cited scope version and dispatch epoch.
+ * Correct coordinator code forms each plan after its last callback
  * and applies it before the next one.
  *
  * ## Readers

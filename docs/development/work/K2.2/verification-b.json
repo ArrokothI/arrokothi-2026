@@ -4,7 +4,7 @@
   "require_direct_parent": false,
   "administrative_files": [
     "docs/development/007-work-packets.md",
-    "docs/development/work/K2.2/implementation-b-01.md"
+    "docs/development/work/K2.2/implementation-b-02.md"
   ],
   "preserve": [
     {
@@ -234,6 +234,22 @@
     {
       "revision": "8f1609ccc3ec9fab4ff2edfd630534f817f485c2",
       "path": "docs/development/work/K2.2/owner-choice-b-01.md"
+    },
+    {
+      "revision": "0cfc3606c901b2a85aaa30c36f1e89bab614c922",
+      "path": "docs/development/work/K2.2/implementation-b-01.md"
+    },
+    {
+      "revision": "0cfc3606c901b2a85aaa30c36f1e89bab614c922",
+      "path": "docs/development/work/K2.2/review-b-01.md"
+    },
+    {
+      "revision": "0cfc3606c901b2a85aaa30c36f1e89bab614c922",
+      "path": "docs/development/work/K2.2/review-b-01"
+    },
+    {
+      "revision": "0cfc3606c901b2a85aaa30c36f1e89bab614c922",
+      "path": "docs/development/work/K2.2/owner-choice-b-02.md"
     }
   ],
   "whitespace_exceptions": [
@@ -491,7 +507,7 @@
         "todo": "^[#ℹ] todo (\\d+)$"
       },
       "minimum_counts": {
-        "tests": 5823
+        "tests": 5836
       },
       "exact_counts": {
         "fail": 0,

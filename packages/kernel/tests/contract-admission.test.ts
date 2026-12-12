@@ -244,9 +244,10 @@ test("R-Q6: the refusal record's order and permanence", () => {
 // -- U: an unusable port answer ------------------------------------------------------------------------------
 
 test("U: every unusable answer is contract_unavailable, records nothing and calls no adapter; a healthy port then admits once", () => {
+  const reads = { verdict: 0, contract: 0, descriptor: 0, get: 0 };
   const accessor = () => {
     const answer = {};
-    Object.defineProperty(answer, "verdict", { get: () => "valid", enumerable: true });
+    Object.defineProperty(answer, "verdict", { get: () => { reads.verdict++; return "valid"; }, enumerable: true });
     Object.defineProperty(answer, "contract", { value: "c", enumerable: true });
     return answer;
   };
@@ -255,7 +256,16 @@ test("U: every unusable answer is contract_unavailable, records nothing and call
       throw new Error("port failed");
     },
     "answer-null": () => null,
-    "answer-proxy": () => new Proxy({ verdict: "valid", contract: "c" }, {}),
+    "answer-proxy": () => new Proxy({ verdict: "valid", contract: "c" }, {
+      getOwnPropertyDescriptor(target, key) {
+        reads.descriptor++;
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+      get(target, key, receiver) {
+        reads.get++;
+        return Reflect.get(target, key, receiver);
+      },
+    }),
     "unknown-verdict": () => ({ verdict: "maybe", contract: "c" }),
     "valid-without-contract": () => ({ verdict: "valid" }),
     "contract-not-text": () => ({ verdict: "valid", contract: 5 }),
@@ -267,7 +277,7 @@ test("U: every unusable answer is contract_unavailable, records nothing and call
     // K2.2b (DB01-CHK-04): the contract field as an accessor, and a revoked Proxy; neither trap may run.
     "contract-accessor": () => {
       const answer = { verdict: "valid" };
-      Object.defineProperty(answer, "contract", { get: () => assert.fail("the contract accessor ran"), enumerable: true });
+      Object.defineProperty(answer, "contract", { get: () => { reads.contract++; assert.fail("the contract accessor ran"); }, enumerable: true });
       return answer;
     },
     "answer-revoked-proxy": () => {
@@ -290,6 +300,7 @@ test("U: every unusable answer is contract_unavailable, records nothing and call
     const [effectId] = propose(env, open, [effect("p0")]);
     const answer = attempt(env, open, effectId as string);
     const view = effectsOf(env, open.executionId);
+    assert.deepEqual(reads, { verdict: 0, contract: 0, descriptor: 0, get: 0 }, name);
     const unavailable = !answer.attempted && answer.reason === "contract_unavailable" && view.refusals.length === 0 && view.attempts.length === 0 && env.spies.invoked.length === 0;
     healthy = true;
     const later = attempt(env, open, effectId as string);

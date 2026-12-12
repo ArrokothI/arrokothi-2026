@@ -776,7 +776,7 @@ export const PRIMORDIAL_EFFECTS: ReadonlyMap<string, { readonly mutates?: 0 | "t
     ["Set.prototype.has", { returns: "none" }],
     ["Set.prototype.add", { mutates: "this", returns: "receiver" }],
     ["Set.prototype.delete", { mutates: "this", returns: "none" }],
-    // K2.1: the test-admission brand (effect-dispatch.ts).
+    // WeakSet operations remain modeled after removal of the K2.1 admission brand.
     ["WeakSet.prototype.has", { returns: "none" }],
     ["WeakSet.prototype.add", { mutates: "this", returns: "receiver" }],
     // `node:util` types predicates and `JSON.isRawJSON`: they read an object's engine kind and return a boolean (K1.1-correction-03).

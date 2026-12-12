@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 
 import { createOperationCatalog, type OperationCatalog } from "@arrokothi/operation-contract";
 import type { AuthenticatedCaller, OutcomeAccepted, RefusalRecord, Result } from "../src/index.ts";
+import { KernelState } from "../src/state.ts";
 import { effectIdOf } from "../src/effect-dispatch.ts";
 import { captureOutcome } from "../src/outcome.ts";
 import * as EffectMode from "../src/effect-mode.ts";
@@ -43,7 +44,7 @@ import type {
   WithdrawalRecord,
 } from "../src/effect-mode.ts";
 import { accepted, caller, recordingDriver } from "./harness.ts";
-import { ALLOW_REPORT, author, bytes, effect, effectKernel, effectsOf, envelope, KIT_OPERATION, openExchange, rule, submit, type EffectKernel, type Open } from "./effects-kit.ts";
+import { ALLOW_REPORT, author, bytes, dispatchNext, effect, effectKernel, effectsOf, envelope, KIT_OPERATION, openExchange, rule, submit, type EffectKernel, type Open } from "./effects-kit.ts";
 
 const TESTS = dirname(fileURLToPath(import.meta.url));
 
@@ -382,10 +383,116 @@ RUNS["RV-NEST-SAME-C"] = () => matrix("C", [nested("p0")]);
 RUNS["RV-NEST-OTHER-C"] = () => matrix("C", [nested("p1")], { effects: [P0(), effect("p1", { account: "acct-a" })] });
 RUNS["RV-NEST-SAME-I"] = () => matrix("I", [nested("p0")]);
 
+// R01-04: retain the live reader used by this fixture only. Restore the prototype
+// before the measured schedule, even when setup fails (see state-plans.test.ts).
+function trackedFixture(options: FixtureOptions) {
+  const apply = KernelState.prototype.apply;
+  let state: KernelState | undefined;
+  KernelState.prototype.apply = function (plan) {
+    state = this;
+    apply.call(this, plan);
+  };
+  try {
+    const fx = fixture(options);
+    assert.ok(state);
+    const reader = state.find(fx.executionId);
+    assert.ok(reader);
+    return { fx, state, reader };
+  } finally {
+    KernelState.prototype.apply = apply;
+  }
+}
+
+function checkRetainedControls(fx: Fixture): void {
+  const view = effectsOf(fx.env, fx.executionId);
+  assert.equal(view.consents.length, Number(fx.firstConsent !== null));
+  assert.equal(view.withdrawals.length, Number(fx.firstWithdrawal !== null));
+  if (fx.firstConsent) {
+    assert.equal(view.consents[0], fx.firstConsent);
+    assert.equal(fx.firstConsent.effectId, keyOf(fx).effectId);
+    assert.equal(fx.firstConsent.contract, kit(fx));
+    assert.equal(fx.firstConsent.approver, approver.namespace);
+  }
+  if (fx.firstWithdrawal) {
+    assert.equal(view.withdrawals[0], fx.firstWithdrawal);
+    assert.equal(fx.firstWithdrawal.effectId, keyOf(fx).effectId);
+    assert.equal(fx.firstWithdrawal.withdrawer, author.namespace);
+  }
+}
+
+type Admission = Extract<EffectAttemptAnswer, { attempted: true }>;
+
+function lateWithdrawal(fx: Fixture, original: Admission): string {
+  const answer = accepted(fx.env.facade.withdrawEffect(author, keyOf(fx)));
+  assert.ok(!answer.withdrawn && answer.reason === "may_have_acted");
+  const row = effectsOf(fx.env, fx.executionId).attempts[0];
+  assert.ok(row);
+  for (const fact of [answer, row]) {
+    assert.equal(fact.attemptId, original.attemptId);
+    assert.equal(fact.receipt, original.receipt);
+  }
+  return `may_have_acted@${answer.receipt.position}`;
+}
+
+function pair(first: string, second: string): string {
+  const { fx, state, reader } = trackedFixture(F1);
+  const { facade, spies } = fx.env;
+  const ctl: string[] = [];
+  const trace: string[] = [];
+  let version = reader.version;
+  function snapshot(): void {
+    const policy = facade.inspectPolicy("tenant-a");
+    const allowed = policy.rules.length === 2;
+    const allow = { ...ALLOW_REPORT, accounts: null, revisions: null, consent: null };
+    const required = { ...NEEDS_CONSENT, accounts: null, revisions: null };
+    assert.deepEqual(policy.rules, allowed ? [allow, required] : [required]);
+    checkRetainedControls(fx);
+    trace.push(`${reader.version - version}/${reader.nextAcceptancePosition}/${policy.version}${allowed ? "+" : "-"}/${state.dispatch.epoch}`);
+    version = reader.version;
+  }
+  fx.hooks.check = () => {
+    for (const name of [first, second]) {
+      ctl.push(CONTROL[name]!(fx));
+      snapshot();
+      assert.equal(effectsOf(fx.env, fx.executionId).attempts.length, 0);
+    }
+  };
+  const pending: ReturnType<typeof effectsOf>["attempts"][number][] = [];
+  fx.hooks.invoke = () => {
+    snapshot();
+    pending.push(...effectsOf(fx.env, fx.executionId).attempts);
+  };
+  const key = keyOf(fx);
+  const answer = facade.attemptEffect(fx.O1, key);
+  snapshot();
+  const measured = measure(fx);
+  const before = effectsOf(fx.env, fx.executionId);
+  const again = facade.attemptEffect(fx.O1, key);
+  let late = "-";
+  if (answer.attempted) {
+    assert.ok(!again.attempted && again.reason === "already_attempted");
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0]?.handoff, "pending");
+    assert.deepEqual(before.attempts, [{ ...pending[0], handoff: "handed_off" }]);
+    assert.deepEqual(answer.receipt, { boundary: "effect_admission", token: `adm:${fx.executionId}:5`, position: 5 });
+    assert.ok(Object.isFrozen(answer.receipt));
+    assert.equal(spies.invoked[0]?.attemptId, answer.attemptId);
+    for (const fact of [pending[0], before.attempts[0], again]) {
+      assert.equal(fact?.attemptId, answer.attemptId);
+      assert.equal(fact?.receipt, answer.receipt);
+    }
+    lateWithdrawal(fx, answer);
+    late = "same";
+  }
+  snapshot();
+  assert.deepEqual(effectsOf(fx.env, fx.executionId), before);
+  return `ans=${answerText(fx, answer)}; ctl=${ctl.join("|")}; ${measured}; again=${answerText(fx, again)}; next=${next(fx)}; trace=${trace.join("|")}; late=${late}; calls=${spies.checked.length}/${spies.invoked.length}`;
+}
+
 // The 25 ordered pairs, both controls inside p0's check under F1. The manifest declares the excluded pairs.
 const PAIR = ["REVOKE", "REGRANT", "WITHDRAW", "APPROVE", "CLAIM"];
 for (const first of PAIR) {
-  for (const second of PAIR) RUNS[`RV-PAIR.${first}.${second}`] = () => matrix("C", [CONTROL[first] as Control, CONTROL[second] as Control], { fixture: "F1" });
+  for (const second of PAIR) RUNS[`RV-PAIR.${first}.${second}`] = () => pair(first, second);
 }
 
 // -- Dispatch epochs (DE) -----------------------------------------------------------------------------------------
@@ -1198,6 +1305,122 @@ RUNS["CI-STRUCT"] = () => {
     .trim();
   const guarded = code.startsWith("if (coordinatesPresent(effects)) {") && code.split("appendOwn(identityParts").length === 2;
   return `b-block=present; extension=${guarded ? "guarded" : "unguarded"}`;
+};
+
+// Review B-01, controls.mjs. A normal namespace accessor can complete another control.
+for (const [outer, inner] of [["approve", "withdraw"], ["withdraw", "approve"], ["approve", "deny"]] as const) {
+  RUNS[`CS-NS-${outer}-${inner}`] = () => {
+    const fx = fixture(F1);
+    const nested: string[] = [];
+    const actor = {
+      ...approver,
+      get namespace() {
+        nested.push(inner === "withdraw" ? withdraw(fx) : decide(fx, approver, inner));
+        return approver.namespace;
+      },
+    };
+    const result = outer === "withdraw" ? withdraw(fx, actor) : decide(fx, actor, "approve");
+    assert.equal(nested.length, 1);
+    const attempt = attemptText(fx);
+    checkRetainedControls(fx);
+    const view = effectsOf(fx.env, fx.executionId);
+    assert.deepEqual(view.attempts, []);
+    assert.deepEqual(view.refusals, []);
+    return `${nested[0]}|${result}; cons=${positions(view.consents.map(c => c.position))}; wd=${positions(view.withdrawals.map(w => w.position))}; attempt=${attempt}; next=${next(fx)}; inv=${fx.env.spies.invoked.length}`;
+  };
+}
+
+for (const end of ["cancel", "fail"]) {
+  RUNS[`WD-LATE-${end}`] = () => {
+    const { fx, reader } = trackedFixture({});
+    const original = fx.env.effects.attemptEffect(keyOf(fx));
+    assert.ok(original.attempted);
+    const publicReceipts = accepted(fx.env.kernel.inspect(author, fx.executionId)).receipts;
+    assert.deepEqual(publicReceipts.map(receipt => receipt.position), [1, 2, 3]);
+    const before = reader.version;
+    const live = lateWithdrawal(fx, original);
+    assert.equal(reader.version, before);
+    if (end === "cancel") accepted(fx.env.kernel.cancelExecution(author, fx.executionId));
+    else accepted(submit(fx.env, dispatchNext(fx.env, fx.executionId), { next: { step: "fail", error: "failed" } }));
+    const ended = reader.version;
+    const snapshot = snapshotText(fx);
+    const unauthorized = withdraw(fx, caller("app-a"));
+    const late = lateWithdrawal(fx, original);
+    const again = attemptText(fx);
+    assert.equal(reader.version, ended);
+    assert.equal(snapshotText(fx), snapshot);
+    assert.deepEqual(effectsOf(fx.env, fx.executionId).withdrawals, []);
+    return `${live}|${unauthorized}|${late}; again=${again}; inv=${fx.env.spies.invoked.length}`;
+  };
+}
+
+// R01-03: refuse the whole Outcome, then omit the field in the same exchange.
+for (const key of ["account", "resourceVersion"] as const) {
+  RUNS[`CI-PRESENCE-${key}`] = () => {
+    const failures = [];
+    for (const getter of [false, true]) {
+      const fx = fixture({ outcome: false });
+      let reads = 0;
+      const invalid = effect("p0");
+      Object.defineProperty(invalid, key, getter ? { get() { reads++; return undefined; } } : { value: undefined });
+      const result = submit(fx.env, fx.open, { effects: [effect("other"), invalid] });
+      assert.ok(!result.ok);
+      failures.push(result.error.classification);
+      assert.equal(reads, Number(getter));
+      assert.deepEqual(effectsOf(fx.env, fx.executionId).intents, []);
+      const fresh = accepted(submit(fx.env, fx.open, { effects: [effect("other"), effect("p0")] }));
+      assert.equal(fresh.replayed, false);
+      assert.equal(fresh.receipt.position, 3);
+      assert.equal(effectsOf(fx.env, fx.executionId).intents[1]?.[key], null);
+    }
+    let reads = 0;
+    const empty = { ...effect("empty"), get [key]() { reads++; return ""; } };
+    const inherited = Object.assign(Object.create({ [key]: "ambient" }), effect("inherited"));
+    const fx = fixture({ effects: [empty, inherited] });
+    const { intents } = effectsOf(fx.env, fx.executionId);
+    assert.equal(reads, 1);
+    return `${failures.join(",")}; omitted=null; empty=${JSON.stringify(intents[0]?.[key])}; inherited=${intents[1]?.[key]}`;
+  };
+}
+
+RUNS["AD-RETIRED"] = () => {
+  const { contracts, adapter } = effectKernel();
+  let reads = 0;
+  class Stale {
+    get admission() { reads++; return undefined; }
+  }
+  const answers = [{}, { admission: undefined }, { get admission() { reads++; return undefined; } }, new Stale()].map(option => {
+    try {
+      EffectMode.createTestEffectCoordinator({ driver: recordingDriver(), clock: { now: () => 0 } }, Object.assign(option, { contracts, adapter }) as never);
+      return "ok";
+    } catch (error) {
+      assert.ok(error instanceof RangeError);
+      return error.name;
+    }
+  });
+  assert.equal(reads, 0);
+  return answers.join(",");
+};
+
+// R01-07: hold intent count fixed while the accepted-Outcome collection grows.
+RUNS["AD-HISTORY"] = () => {
+  const series = [0, 16, 64].map(count => {
+    const fx = fixture();
+    for (let i = 0; i < count; i++) accepted(submit(fx.env, dispatchNext(fx.env, fx.executionId)));
+    const pending = fx.env.facade.pendingEffects();
+    assert.deepEqual(pending, [keyOf(fx)]);
+    assert.ok(fx.env.effects.attemptEffect(keyOf(fx)).attempted);
+    return `${pending.length}/${fx.env.spies.invoked.length}`;
+  });
+  return `pending/admitted=${series.join(",")}`;
+};
+
+RUNS["DE-PRE-CREATE"] = () => {
+  const { facade } = effectKernel({ claim: false, rules: [] });
+  const owner = facade.claimDispatch();
+  const change = facade.addPolicyRule(ALLOW_REPORT);
+  assert.equal(facade.inspectPolicy("tenant-a").version, 1);
+  return `epoch=${owner.epoch}; policy=${policyText(change)}; pending=${facade.pendingEffects().length}`;
 };
 
 /** Every run, by manifest row ID (ABL rows are the ablation runner's). */

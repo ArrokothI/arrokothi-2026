@@ -1,5 +1,5 @@
 /**
- * K2.2b (design B-01 §4, DB01-CHK-03): the ablation rows ABL-B1 to ABL-B11. Each removes one admission
+ * K2.2b (design B-01 §4, DB01-CHK-03): the ablation rows ABL-B1 to ABL-B14. Each removes one admission
  * mechanism from a copy of the Kernel by one text replacement, runs its target manifest row there
  * (`admission-ablation-child.ts`), and observes `red=<row>` when the row's observation then differs from
  * the committed one. The same rows run green in the unchanged tree first, in the same harness.
@@ -134,6 +134,21 @@ const ABLATIONS: readonly Ablation[] = [
     edit: (text) => once(text, ALLOW_LINE, `    if (rule.kind === "allow" && !matchesAccount(rule, request.account)) appendOwn(denies, rule.ruleId);\n${ALLOW_LINE}`),
   },
   { id: "ABL-B11", file: "admission.ts", row: "PG-CONSENT-COMBINED.a2", edit: (text) => once(text, '      if (rule.consent === "required") consentRequired = true;\n', "") },
+  // Review B-01 observations.mjs: the pair itself must detect all three mutations.
+  {
+    id: "ABL-B12", file: "coordinator.ts", row: "RV-PAIR.APPROVE.APPROVE",
+    edit: (text) => once(text,
+      'reason: "already_attempted" as const, attemptId: admitted.attemptId, receipt: admitted.receipt',
+      'reason: "already_attempted" as const, attemptId: admitted.attemptId, receipt: PrimordialObjectFreeze({ ...admitted.receipt })'),
+  },
+  {
+    id: "ABL-B13", file: "state.ts", row: "RV-PAIR.APPROVE.APPROVE",
+    edit: (text) => once(text, "record.version = plan.basis + 1;\n    appendOwn(record.actionAttempts, row);", "appendOwn(record.actionAttempts, row);"),
+  },
+  {
+    id: "ABL-B14", file: "state.ts", row: "RV-PAIR.APPROVE.APPROVE",
+    edit: (text) => once(text, "record.version = plan.basis + 1;\n    row.handoff = handoff;", "row.handoff = handoff;"),
+  },
 ];
 
 /** Runs `rows` in the tree at `directory`. */

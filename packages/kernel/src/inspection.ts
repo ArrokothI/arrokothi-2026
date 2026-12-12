@@ -383,7 +383,7 @@ export interface ExecutionView {
   readonly terminalDispositions: readonly string[];
   /** Recorded refusals concerning this Execution, oldest first. */
   readonly refusals: readonly RefusalRecord[];
-  /** Every receipt this Execution's accepted boundaries have minted, oldest first. */
+  /** Public receipts, oldest first. Internal admission receipts stay on the attempt rows in the Effect view. */
   readonly receipts: readonly Receipt[];
   /** The live wait generation, exactly while `WAITING`; otherwise `null`. */
   readonly wait: WaitView | null;
