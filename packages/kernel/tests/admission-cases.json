@@ -1,8 +1,8 @@
 {
   "version": 1,
   "packet": "K2.2b",
-  "design": "docs/development/work/K2.2/design-b-01.md at 872950b57acc8cafa354bd04c23e9d8f871f03d0, as amended by owner-choice-b-01.md and design-check-b-01.md's DB01-CHK-01 to -05",
-  "written": "before any runner exists (DB01-CHK-03); the runners record (id, observation) and the guard compares them with these rows",
+  "design": "docs/development/work/K2.2/design-b-01.md at 872950b57acc8cafa354bd04c23e9d8f871f03d0, as amended by owner-choice-b-01.md and design-check-b-01.md's DB01-CHK-01 to -05 and owner-choice-b-02.md",
+  "written": "Initial rows before the original runners. Review B-01 corrections and pair expectations committed before the revised runners.",
   "fixtures": {
     "F0": "the kit's Effect-mode coordinator (catalog: publish_report revision 2); O1 = claimDispatch() (epoch 1); Execution E (tenant-a) created by author, first exchange dispatched, Outcome accepted at 3 proposing p0 = publish_report 2, input {reportRef: p0}, account acct-a; rule allow-report (allow publish_report) in tenant-a (version 1); no consent, no withdrawal; the next acceptance position is 4",
     "F1": "F0 plus rule needs-consent (attenuate publish_report, consent required): version 2",
@@ -30,7 +30,8 @@
     "chk": "operation-contract port calls during the case, before again",
     "inv": "adapter calls during the case, before again",
     "again": "one more attemptEffect(O1, p0) after the case",
-    "next": "the acceptance position of a probe input submitted last, or ended when the Execution is terminal"
+    "next": "the acceptance position of a probe input submitted last, or ended when the Execution is terminal",
+    "RV-PAIR": "After next in the string: snapshots after each control, at adapter entry if reached, after return and after again plus late withdrawal if admitted. Each shows Execution version delta since previous snapshot / next position / policy version with + for full F1 or - for needs-consent only / dispatch epoch. Compare full rules, retained control records, pending then handed-off row, original attempt ID and identical receipt across answer, row, duplicate and late withdrawal. Calls are cumulative checks/invocations after follow-up."
   },
   "exclusions": [
     "RV-PAIR: mixed locations (the two controls at different points)",
@@ -466,175 +467,175 @@
       "setup": "F1",
       "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); removePolicyRule(\"tenant-a\", \"allow-report\")",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=denied:no_allow:; ctl=v3|unknown_rule; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=4"
+      "observation": "ans=denied:no_allow:; ctl=v3|unknown_rule; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=4; trace=0/4/3-/1|0/4/3-/1|0/4/3-/1|0/4/3-/1; late=-; calls=2/0"
     },
     "RV-PAIR.REVOKE.REGRANT": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); addPolicyRule(allow-report with exactly its original content)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=consent_required:kit; ctl=v3|v4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=4; chk=1; inv=0; again=consent_required:kit; next=4"
+      "observation": "ans=consent_required:kit; ctl=v3|v4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=4; chk=1; inv=0; again=consent_required:kit; next=4; trace=0/4/3-/1|0/4/4+/1|0/4/4+/1|0/4/4+/1; late=-; calls=2/0"
     },
     "RV-PAIR.REVOKE.WITHDRAW": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); withdrawEffect(author, p0)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=withdrawn; ctl=v3|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=3; chk=1; inv=0; again=withdrawn; next=5"
+      "observation": "ans=withdrawn; ctl=v3|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=3; chk=1; inv=0; again=withdrawn; next=5; trace=0/4/3-/1|1/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=1/0"
     },
     "RV-PAIR.REVOKE.APPROVE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); decideConsent(approver, p0, kit contract, approve)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=denied:no_allow:; ctl=v3|approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=5"
+      "observation": "ans=denied:no_allow:; ctl=v3|approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=5; trace=0/4/3-/1|1/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=2/0"
     },
     "RV-PAIR.REVOKE.CLAIM": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); claimDispatch()",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=v3|epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=stale_dispatcher; next=4"
+      "observation": "ans=stale_dispatcher; ctl=v3|epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/3-/1|0/4/3-/2|0/4/3-/2|0/4/3-/2; late=-; calls=1/0"
     },
     "RV-PAIR.REGRANT.REVOKE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); removePolicyRule(\"tenant-a\", \"allow-report\")",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=denied:no_allow:; ctl=same@v2|v3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=4"
+      "observation": "ans=denied:no_allow:; ctl=same@v2|v3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=4; trace=0/4/2+/1|0/4/3-/1|0/4/3-/1|0/4/3-/1; late=-; calls=2/0"
     },
     "RV-PAIR.REGRANT.REGRANT": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); addPolicyRule(allow-report with exactly its original content)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=consent_required:kit; ctl=same@v2|same@v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+      "observation": "ans=consent_required:kit; ctl=same@v2|same@v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4; trace=0/4/2+/1|0/4/2+/1|0/4/2+/1|0/4/2+/1; late=-; calls=2/0"
     },
     "RV-PAIR.REGRANT.WITHDRAW": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); withdrawEffect(author, p0)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=withdrawn; ctl=same@v2|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5"
+      "observation": "ans=withdrawn; ctl=same@v2|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=0/4/2+/1|1/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
     },
     "RV-PAIR.REGRANT.APPROVE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); decideConsent(approver, p0, kit contract, approve)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=attempted:handed_off@5; ctl=same@v2|approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+      "observation": "ans=attempted:handed_off@5; ctl=same@v2|approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6; trace=0/4/2+/1|1/5/2+/1|1/6/2+/1|1/6/2+/1|0/6/2+/1; late=same; calls=1/1"
     },
     "RV-PAIR.REGRANT.CLAIM": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); claimDispatch()",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=same@v2|epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4"
+      "observation": "ans=stale_dispatcher; ctl=same@v2|epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/1|0/4/2+/2|0/4/2+/2|0/4/2+/2; late=-; calls=1/0"
     },
     "RV-PAIR.WITHDRAW.REVOKE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: withdrawEffect(author, p0); removePolicyRule(\"tenant-a\", \"allow-report\")",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=withdrawn; ctl=wd@4|v3; rows=0; vref=0; rec=-; cons=-; wd=4; ver=3; chk=1; inv=0; again=withdrawn; next=5"
+      "observation": "ans=withdrawn; ctl=wd@4|v3; rows=0; vref=0; rec=-; cons=-; wd=4; ver=3; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=1/0"
     },
     "RV-PAIR.WITHDRAW.REGRANT": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: withdrawEffect(author, p0); addPolicyRule(allow-report with exactly its original content)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=withdrawn; ctl=wd@4|same@v2; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5"
+      "observation": "ans=withdrawn; ctl=wd@4|same@v2; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
     },
     "RV-PAIR.WITHDRAW.WITHDRAW": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: withdrawEffect(author, p0); withdrawEffect(author, p0)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=withdrawn; ctl=wd@4|wd-repeat@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5"
+      "observation": "ans=withdrawn; ctl=wd@4|wd-repeat@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
     },
     "RV-PAIR.WITHDRAW.APPROVE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: withdrawEffect(author, p0); decideConsent(approver, p0, kit contract, approve)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=withdrawn; ctl=wd@4|withdrawn; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5"
+      "observation": "ans=withdrawn; ctl=wd@4|withdrawn; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
     },
     "RV-PAIR.WITHDRAW.CLAIM": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: withdrawEffect(author, p0); claimDispatch()",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=wd@4|epoch2; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5"
+      "observation": "ans=stale_dispatcher; ctl=wd@4|epoch2; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=1/5/2+/1|0/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
     },
     "RV-PAIR.APPROVE.REVOKE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); removePolicyRule(\"tenant-a\", \"allow-report\")",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=denied:no_allow:; ctl=approve@4|v3; rows=0; vref=0; rec=-; cons=4; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=5"
+      "observation": "ans=denied:no_allow:; ctl=approve@4|v3; rows=0; vref=0; rec=-; cons=4; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=5; trace=1/5/2+/1|0/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=2/0"
     },
     "RV-PAIR.APPROVE.REGRANT": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); addPolicyRule(allow-report with exactly its original content)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=attempted:handed_off@5; ctl=approve@4|same@v2; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4|same@v2; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6; trace=1/5/2+/1|0/5/2+/1|1/6/2+/1|1/6/2+/1|0/6/2+/1; late=same; calls=1/1"
     },
     "RV-PAIR.APPROVE.WITHDRAW": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); withdrawEffect(author, p0)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=withdrawn; ctl=approve@4|wd@5; rows=0; vref=0; rec=-; cons=4; wd=5; ver=2; chk=1; inv=0; again=withdrawn; next=6"
+      "observation": "ans=withdrawn; ctl=approve@4|wd@5; rows=0; vref=0; rec=-; cons=4; wd=5; ver=2; chk=1; inv=0; again=withdrawn; next=6; trace=1/5/2+/1|1/6/2+/1|0/6/2+/1|0/6/2+/1; late=-; calls=1/0"
     },
     "RV-PAIR.APPROVE.APPROVE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); decideConsent(approver, p0, kit contract, approve)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=attempted:handed_off@5; ctl=approve@4|repeat:approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4|repeat:approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6; trace=1/5/2+/1|0/5/2+/1|1/6/2+/1|1/6/2+/1|0/6/2+/1; late=same; calls=1/1"
     },
     "RV-PAIR.APPROVE.CLAIM": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); claimDispatch()",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=approve@4|epoch2; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5"
+      "observation": "ans=stale_dispatcher; ctl=approve@4|epoch2; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=1/5/2+/1|0/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
     },
     "RV-PAIR.CLAIM.REVOKE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: claimDispatch(); removePolicyRule(\"tenant-a\", \"allow-report\")",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=epoch2|v3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=stale_dispatcher; next=4"
+      "observation": "ans=stale_dispatcher; ctl=epoch2|v3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/2|0/4/3-/2|0/4/3-/2|0/4/3-/2; late=-; calls=1/0"
     },
     "RV-PAIR.CLAIM.REGRANT": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: claimDispatch(); addPolicyRule(allow-report with exactly its original content)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=epoch2|same@v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4"
+      "observation": "ans=stale_dispatcher; ctl=epoch2|same@v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/2|0/4/2+/2|0/4/2+/2|0/4/2+/2; late=-; calls=1/0"
     },
     "RV-PAIR.CLAIM.WITHDRAW": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: claimDispatch(); withdrawEffect(author, p0)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=epoch2|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5"
+      "observation": "ans=stale_dispatcher; ctl=epoch2|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=0/4/2+/2|1/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
     },
     "RV-PAIR.CLAIM.APPROVE": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: claimDispatch(); decideConsent(approver, p0, kit contract, approve)",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=epoch2|approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5"
+      "observation": "ans=stale_dispatcher; ctl=epoch2|approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=0/4/2+/2|1/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
     },
     "RV-PAIR.CLAIM.CLAIM": {
       "criterion": "K22b-4/K22b-5",
       "setup": "F1",
       "controls": "inside p0's check, in order: claimDispatch(); claimDispatch()",
       "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
-      "observation": "ans=stale_dispatcher; ctl=epoch2|epoch3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4"
+      "observation": "ans=stale_dispatcher; ctl=epoch2|epoch3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/2|0/4/2+/3|0/4/2+/3|0/4/2+/3; late=-; calls=1/0"
     },
     "DE-STALE-REUSE": {
       "criterion": "K22b-5",
@@ -1580,6 +1581,97 @@
       "controls": "required consent ignored",
       "expect": "PG-CONSENT-COMBINED.a2 keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
       "observation": "red=PG-CONSENT-COMBINED.a2"
+    },
+    "CS-NS-approve-withdraw": {
+      "criterion": "K22b-3/4",
+      "setup": "F1",
+      "controls": "withdraw during approve namespace getter",
+      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
+      "observation": "wd@4|withdrawn; cons=-; wd=4; attempt=withdrawn; next=5; inv=0"
+    },
+    "CS-NS-withdraw-approve": {
+      "criterion": "K22b-3/4",
+      "setup": "F1",
+      "controls": "approve during withdraw namespace getter",
+      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
+      "observation": "approve@4|wd@5; cons=4; wd=5; attempt=withdrawn; next=6; inv=0"
+    },
+    "CS-NS-approve-deny": {
+      "criterion": "K22b-3/4",
+      "setup": "F1",
+      "controls": "deny during approve namespace getter",
+      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
+      "observation": "deny@4|repeat:deny@4; cons=4; wd=-; attempt=consent_denied@4; next=5; inv=0"
+    },
+    "WD-LATE-cancel": {
+      "criterion": "K22b-4",
+      "setup": "F0 admitted once",
+      "controls": "withdraw live, cancel, withdraw with and without permission, retry",
+      "expect": "R01-02: same attempt ID and receipt, no writes or second send",
+      "observation": "may_have_acted@4|not_authorized|may_have_acted@4; again=execution_ended; inv=1"
+    },
+    "WD-LATE-fail": {
+      "criterion": "K22b-4",
+      "setup": "F0 admitted once",
+      "controls": "withdraw live, fail, withdraw with and without permission, retry",
+      "expect": "R01-02: same attempt ID and receipt, no writes or second send",
+      "observation": "may_have_acted@4|not_authorized|may_have_acted@4; again=execution_ended; inv=1"
+    },
+    "CI-PRESENCE-account": {
+      "criterion": "K22b-3",
+      "setup": "F0 before submission",
+      "controls": "account own undefined data/getter then omission, empty getter and inherited control",
+      "expect": "R01-03: refuse whole, no replay on omission, read once",
+      "observation": "malformed_envelope,malformed_envelope; omitted=null; empty=\"\"; inherited=null"
+    },
+    "CI-PRESENCE-resourceVersion": {
+      "criterion": "K22b-3",
+      "setup": "F0 before submission",
+      "controls": "resourceVersion own undefined data/getter then omission, empty getter and inherited control",
+      "expect": "R01-03: refuse whole, no replay on omission, read once",
+      "observation": "malformed_envelope,malformed_envelope; omitted=null; empty=\"\"; inherited=null"
+    },
+    "AD-RETIRED": {
+      "criterion": "K22b-1",
+      "setup": "internal factory",
+      "controls": "omitted, own undefined, getter and class prototype admission",
+      "expect": "R01-03: reject named option without invoking getter",
+      "observation": "ok,RangeError,RangeError,RangeError"
+    },
+    "AD-HISTORY": {
+      "criterion": "K22b-6",
+      "setup": "F0",
+      "controls": "0, 16, 64 further empty Outcomes, pending then attempt",
+      "expect": "R01-07: original intent remains pending and admits once per history",
+      "observation": "pending/admitted=1/1,1/1,1/1"
+    },
+    "DE-PRE-CREATE": {
+      "criterion": "K22b-5/6",
+      "setup": "no Execution, no claim or rules",
+      "controls": "claim dispatch and add allow-report",
+      "expect": "R01-08: independent bases before creation",
+      "observation": "epoch=1; policy=v1; pending=0"
+    },
+    "ABL-B12": {
+      "criterion": "ablation",
+      "setup": "one source replacement",
+      "controls": "copy duplicate receipt",
+      "expect": "R01-04: APPROVE/APPROVE distinguishes the variant",
+      "observation": "red=RV-PAIR.APPROVE.APPROVE"
+    },
+    "ABL-B13": {
+      "criterion": "ablation",
+      "setup": "one source replacement",
+      "controls": "omit admission version advance",
+      "expect": "R01-04: APPROVE/APPROVE distinguishes the variant",
+      "observation": "red=RV-PAIR.APPROVE.APPROVE"
+    },
+    "ABL-B14": {
+      "criterion": "ablation",
+      "setup": "one source replacement",
+      "controls": "omit report version advance",
+      "expect": "R01-04: APPROVE/APPROVE distinguishes the variant",
+      "observation": "red=RV-PAIR.APPROVE.APPROVE"
     }
   }
 }
