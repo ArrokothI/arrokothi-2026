@@ -2,7 +2,7 @@
   "version": 1,
   "packet": "K2.2b",
   "design": "docs/development/work/K2.2/design-b-01.md at 872950b57acc8cafa354bd04c23e9d8f871f03d0, as amended by owner-choice-b-01.md and design-check-b-01.md's DB01-CHK-01 to -05 and owner-choice-b-02.md",
-  "written": "Initial rows before the original runners. Review B-01 corrections and pair expectations committed before the revised runners.",
+  "written": "Initial rows before the original runners. Review B-01 corrections and pair expectations committed before the revised runners. Review B-02 point H, exclusions and seven expectations precede the round 3 runners (owner choice B-03).",
   "fixtures": {
     "F0": "the kit's Effect-mode coordinator (catalog: publish_report revision 2); O1 = claimDispatch() (epoch 1); Execution E (tenant-a) created by author, first exchange dispatched, Outcome accepted at 3 proposing p0 = publish_report 2, input {reportRef: p0}, account acct-a; rule allow-report (allow publish_report) in tenant-a (version 1); no consent, no withdrawal; the next acceptance position is 4",
     "F1": "F0 plus rule needs-consent (attenuate publish_report, consent required): version 2",
@@ -16,7 +16,8 @@
     "K": "inside the key read (own accessor or Proxy trap)",
     "C": "inside contract check 1 (the port's check), before it returns",
     "I": "inside the adapter's invoke",
-    "A": "after the call returns"
+    "A": "after the call returns",
+    "H": "Inside withdrawEffect or decideConsent while reading the caller for visibility, power or attribution. CS-NS rows exercise the namespace getter at attribution. B, K, C, I and A locate a control relative to attemptEffect."
   },
   "grammar": {
     "fields": "ans; ctl; rows; vref; rec; cons; wd; ver; chk; inv; again; next, in this order",
@@ -31,14 +32,17 @@
     "inv": "adapter calls during the case, before again",
     "again": "one more attemptEffect(O1, p0) after the case",
     "next": "the acceptance position of a probe input submitted last, or ended when the Execution is terminal",
-    "RV-PAIR": "After next in the string: snapshots after each control, at adapter entry if reached, after return and after again plus late withdrawal if admitted. Each shows Execution version delta since previous snapshot / next position / policy version with + for full F1 or - for needs-consent only / dispatch epoch. Compare full rules, retained control records, pending then handed-off row, original attempt ID and identical receipt across answer, row, duplicate and late withdrawal. Calls are cumulative checks/invocations after follow-up."
+    "RV-PAIR": "After next in the string: snapshots after each control, at adapter entry if reached, after return and after again plus late withdrawal if admitted. Each shows Execution version delta since previous snapshot / next position / policy version with + for full F1 or - for needs-consent only / dispatch epoch. Compare full rules, retained control records, pending then handed-off row, original attempt ID and identical receipt across answer, row, duplicate and late withdrawal. Calls are cumulative checks/invocations after follow-up.",
+    "CS-NS F0": "At H one namespace read makes the inner call. Record inner|outer answers, Execution version deltas inner/outer, next acceptance position after each, and total port/adapter calls. Compare Execution, Effect and pending snapshots immediately after the inner call and after the outer return. Only the inner call writes."
   },
   "exclusions": [
     "RV-PAIR: mixed locations (the two controls at different points)",
     "RV-PAIR: pairs containing DENY, NARROW, CORRECT, CANCEL or CONSENT-DENY",
     "RV-PAIR: sequences of three or more controls",
     "all: cross-process, durable or multi-coordinator dispatch (K3)",
-    "all: asynchronous interleavings: the binding is synchronous, so B, K, C, I and A are its only points",
+    "all: asynchronous interleavings",
+    "H: one synchronous nested call at depth one on the same Execution and Effect. No multiple calls per getter, deeper nesting, mixed points or request/key accessor reentry.",
+    "H: only the listed CS-NS schedules on authorized callers. No visibility or power getter coverage claimed here, no other outer entries, no nested validation refusal, policy change, takeover or deadline.",
     "design §4's CS-APPROVE-{B,K,C} and CS-CDENY-C are the matrix cells RV-APPROVE-{B,K,C} and RV-CONSENT-DENY-C"
   ],
   "rows": {
@@ -1672,6 +1676,55 @@
       "controls": "omit report version advance",
       "expect": "R01-04: APPROVE/APPROVE distinguishes the variant",
       "observation": "red=RV-PAIR.APPROVE.APPROVE"
+    },
+    "CS-NS-withdraw-withdraw": {
+      "criterion": "K22b-4/B03-2",
+      "setup": "F0",
+      "controls": "H: withdraw during withdraw namespace getter",
+      "expect": "The first withdrawal is retained and returned by reference on repeat. The outer call leaves state unchanged.",
+      "observation": "wd@4|wd-repeat@4; versions=1/0; next=5/5; calls=0/0"
+    },
+    "CS-NS-withdraw-attempt": {
+      "criterion": "K22b-4/B03-2",
+      "setup": "F0",
+      "controls": "H: attempt during withdraw namespace getter",
+      "expect": "The inner answer, row and outer answer share the original attempt ID and receipt object. No withdrawal. The outer call leaves state unchanged.",
+      "observation": "attempted:handed_off@4|may_have_acted@4; versions=2/0; next=5/5; calls=1/1"
+    },
+    "CS-NS-withdraw-cancel": {
+      "criterion": "K22b-4/B03-2",
+      "setup": "F0",
+      "controls": "H: cancel during withdraw namespace getter",
+      "expect": "Cancellation stands without a withdrawal. The outer call leaves state unchanged.",
+      "observation": "cancelled@4|execution_ended; versions=1/0; next=5/5; calls=0/0"
+    },
+    "CS-NS-approve-attempt": {
+      "criterion": "K22b-3/B03-3",
+      "setup": "F0",
+      "controls": "H: attempt during approve namespace getter",
+      "expect": "The admitted row keeps the inner attempt ID and receipt. No consent. The outer call leaves state unchanged.",
+      "observation": "attempted:handed_off@4|already_attempted; versions=2/0; next=5/5; calls=1/1"
+    },
+    "CS-NS-approve-cancel": {
+      "criterion": "K22b-3/B03-3",
+      "setup": "F0",
+      "controls": "H: cancel during approve namespace getter",
+      "expect": "Cancellation stands without consent. The outer call leaves state unchanged.",
+      "observation": "cancelled@4|execution_ended; versions=1/0; next=5/5; calls=0/0"
+    },
+    "ABL-B15": {
+      "criterion": "ablation/B03-4",
+      "setup": "A copy of the Kernel with the review B-02 variant in coordinator.ts",
+      "controls": "late-withdraw: move namespace and basis after the decisions, just before record construction",
+      "expect": "Each named row matches unchanged production and differs under this variant.",
+      "observation": "red=CS-NS-withdraw-withdraw,CS-NS-withdraw-attempt,CS-NS-withdraw-cancel"
+    },
+    "ABL-B16": {
+      "criterion": "ablation/B03-4",
+      "setup": "A copy of the Kernel with the review B-02 variant in coordinator.ts",
+      "controls": "late-consent: move namespace and basis after the decisions, just before record construction",
+      "expect": "Each named row matches unchanged production and differs under this variant.",
+      "observation": "red=CS-NS-approve-attempt,CS-NS-approve-cancel"
     }
   }
 }
