@@ -16,8 +16,8 @@
  * - **Planners** (the coordinator methods that form plans): before the hand-over to the owner nothing
  *   that can reach accepted state changes — module bindings and getter-mediated changes included —
  *   except a refusal exit; the hand-over hands over and returns values built before it; every plan's
- *   basis is bound as the first read of accepted state after the planner's last callback, with no
- *   callback after it before the hand-over. Every refusal ends the request.
+ *   basis is the first accepted-state read after the last modeled callback before hand-over.
+ *   This misses required host reads like `namespace` (CS-NS-*). Every refusal ends the request.
  * - **Owner arms** (`KernelState`'s `#apply<Kind>`): a prepare phase that changes nothing, then exactly
  *   the declared commit statements, in order, each naming the plan field it commits (`COMMITS`).
  * - **Successor arms** (K1.3, design 03 revised for D03-CHK-01): each arm that changes a governed field

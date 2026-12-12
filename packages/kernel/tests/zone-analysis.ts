@@ -23,6 +23,10 @@
  * argument is passed, and an identifier spelled `undefined` bound to a Kernel object (review 11's two
  * mutation forms); casts of `unknown`/`any` to primitives or lists; frozenness of what foreign code is
  * handed. Deliberately evasive programs are outside its acceptance (amendment 03 item 3).
+ *
+ * K22B-R02-01: checkPlanner does not classify reads of required host members such as
+ * caller.namespace and approver.namespace as callbacks. A getter can reenter before attribution
+ * finishes. CS-NS-withdraw-* and CS-NS-approve-* exercise these reads at runtime (ABL-B15/B16).
  */
 
 import { existsSync, readdirSync, realpathSync } from "node:fs";

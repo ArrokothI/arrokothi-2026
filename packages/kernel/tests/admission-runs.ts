@@ -7,8 +7,8 @@
  *
  * Fixtures F0 and F1 are the manifest's: the kit's Effect-mode coordinator, `O1 = claimDispatch()`, one
  * Execution in `tenant-a` whose accepted Outcome (position 3) proposed `p0` with account `acct-a`, and the
- * rule `allow-report` (F1 adds `needs-consent`). Points B, K, C, I and A are the manifest's: before the
- * call, inside the key read, inside the port's check, inside the adapter's invoke, after the call.
+ * rule `allow-report` (F1 adds `needs-consent`). B, K, C, I and A are relative to an attempt.
+ * Point H is a control's own host read. CS-NS exercises its namespace getter at depth one.
  *
  * The fakes only record what they were handed and do what the row tells them; none decides what the
  * Kernel should have done. This module imports nothing outside `packages/kernel`, `packages/sdk` and
@@ -1328,6 +1328,70 @@ for (const [outer, inner] of [["approve", "withdraw"], ["withdraw", "approve"], 
     assert.deepEqual(view.refusals, []);
     return `${nested[0]}|${result}; cons=${positions(view.consents.map(c => c.position))}; wd=${positions(view.withdrawals.map(w => w.position))}; attempt=${attempt}; next=${next(fx)}; inv=${fx.env.spies.invoked.length}`;
   };
+}
+
+// Review B-02, controls.mjs. F0 lets a nested attempt admit without prior consent.
+// Capture the state inside the getter so a terminal Execution needs no later input probe.
+function namespaceOrder(outer: "withdraw" | "approve", inner: "withdraw" | "attempt" | "cancel"): string {
+  const { fx, reader } = trackedFixture({});
+  const { facade, spies } = fx.env;
+  const key = keyOf(fx);
+  const before = reader.version;
+  const nest = () => {
+    const admission = inner === "attempt" ? fx.env.effects.attemptEffect(key) : null;
+    const answer = admission ? answerText(fx, admission) : inner === "withdraw" ? withdraw(fx) : cancel(fx);
+    return { admission, answer, version: reader.version, next: reader.nextAcceptancePosition, snapshot: snapshotText(fx) };
+  };
+  const reads: ReturnType<typeof nest>[] = [];
+  const actor = {
+    ...approver,
+    get namespace() {
+      reads.push(nest());
+      return "outer";
+    },
+  };
+  const withdrawal = outer === "withdraw" ? facade.withdrawEffect(actor, key) : null;
+  const result = withdrawal ? withdrawText(fx, withdrawal) : decide(fx, actor, "approve");
+  assert.equal(reads.length, 1);
+  const nested = reads[0]!;
+  assert.equal(snapshotText(fx), nested.snapshot);
+  checkRetainedControls(fx);
+  const view = effectsOf(fx.env, fx.executionId);
+  assert.deepEqual(view.consents, []);
+  assert.deepEqual(view.refusals, []);
+  assert.equal(view.withdrawals.length, Number(inner === "withdraw"));
+  assert.equal(view.attempts.length, Number(inner === "attempt"));
+  if (inner === "attempt") {
+    const original = nested.admission;
+    assert.ok(original?.attempted);
+    const row = view.attempts[0]!;
+    assert.equal(row.effectId, key.effectId);
+    assert.equal(row.attemptId, original.attemptId);
+    assert.equal(row.receipt, original.receipt);
+    assert.equal(row.handoff, "handed_off");
+    if (withdrawal) {
+      const late = accepted(withdrawal);
+      assert.ok(!late.withdrawn && late.reason === "may_have_acted");
+      assert.equal(late.attemptId, original.attemptId);
+      assert.equal(late.receipt, original.receipt);
+    }
+  } else if (inner === "cancel") {
+    assert.equal(reader.state, "CANCELLED");
+    assert.equal(reader.cancellation?.position, 4);
+  }
+  return [
+    `${nested.answer}|${result}`,
+    `versions=${nested.version - before}/${reader.version - nested.version}`,
+    `next=${nested.next}/${reader.nextAcceptancePosition}`,
+    `calls=${spies.checked.length}/${spies.invoked.length}`,
+  ].join("; ");
+}
+
+RUNS["CS-NS-withdraw-withdraw"] = () => namespaceOrder("withdraw", "withdraw");
+for (const outer of ["withdraw", "approve"] as const) {
+  for (const inner of ["attempt", "cancel"] as const) {
+    RUNS[`CS-NS-${outer}-${inner}`] = () => namespaceOrder(outer, inner);
+  }
 }
 
 for (const end of ["cancel", "fail"]) {
