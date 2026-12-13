@@ -254534,8 +254534,8 @@
       },
       "input_anchors": [
         {
-          "anchor": "const row = drive(transition, `every-field/${timing}`, {",
-          "sha256": "de57b46065b909fe7f6f3cee72bf158b045acf74780a5294210887b897c8bd86",
+          "anchor": "const refused = timing === \"during observation\" && transition !== \"outcome-end\";",
+          "sha256": "e3d63d0abdf7a3d48478bb48d2def09025558fd81704dd14dd4469ae641bf125",
           "computed": true
         }
       ],
@@ -254547,10 +254547,6 @@
         {
           "anchor": "assert.ok(installed, \"the pollution was really installed\");",
           "sha256": "ab31a7f529cc59e8c1fd7085ec25a3cf1715263f33f84db657808600b0ced107"
-        },
-        {
-          "anchor": "assertIntended(transition, row);",
-          "sha256": "6ec490a8c0b693ab190df6dae944ac05f9f7f963963bcff9e8daa596875d1483"
         }
       ],
       "relation": {
@@ -254558,7 +254554,7 @@
         "decision": "docs/development/work/HOST-INPUT-01/owner-choice-02.md"
       },
       "discrimination": {
-        "reading": "HOST-INPUT-01 (design 01 \u00a74, owner choice 02): the member's leaf, converted. Counting accessors for every record field name are installed on Object.prototype as residue before the call and removed after it; no Kernel read reaches any of them, and the transition retains its intended records (K12C1-R9-HISTORY-01's oracle, unchanged). In the converted arm a request getter that would install during observation is refused at entry before it runs, with nothing recorded."
+        "reading": "HOST-INPUT-01 (design 01 \u00a74, owner choice 02): the member's leaf, converted. Counting accessors for every record field name are installed on Object.prototype as residue before the call and removed after it; no Kernel read reaches any of them, and the transition retains its intended records (K12C1-R9-HISTORY-01's oracle, unchanged). In the converted arm a request getter that would install during observation is refused at entry before it runs, with nothing recorded. The cited assertions are the zero-read count and the installed flag; the intended-records check (assertIntended, whose call text is shared with another test) runs after them in the same leaf."
       }
     },
     {
