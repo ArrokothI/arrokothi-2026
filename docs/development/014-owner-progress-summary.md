@@ -33,6 +33,7 @@ was checked at its remote main `7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed`.
 | K2.1 | [Accepted](work/K2.1/review-01.md) at H `67f4be7d`, [cleanup complete](work/K2.1/cleanup-01.md) and [integrated](work/K2.1/integration-01.md) at `fc845a3d` (PR #77). Owner closure remains unrecorded. |
 | K2.2a | [Operation contract accepted](work/K2.2/review-a-02.md) at H2 `5c038a6e`, [cleanup complete](work/K2.2/cleanup-01.md) and [integrated](work/K2.2/integration-01.md) at `7ccf588b` (PR #80). Owner closure remains unrecorded. |
 | K2.2b | [Authority and admission accepted](work/K2.2/review-b-03.md) at H3 `54557533`. [Cleanup complete](work/K2.2/cleanup-02.md). [Integrated](work/K2.2/integration-02.md) at `d4eabf78` (PR #83). Owner closure remains unrecorded. `next_release: none`. |
+| HOST-INPUT-01 | [Released](work/HOST-INPUT-01/release-01.md) 2026-12-13; not started. Precedes K2.3 |
 | K1 / E1 | K1 is owner-closed. The K1 matrix had 12 passes, zero invariant violations and three declared exclusions recorded as REFUSED. K2.4 retains those schedules for K2/E2. |
 
 ## What has been achieved
@@ -513,10 +514,12 @@ obligations. The plan is accepted, integrated and owner-closed; it implements no
 The owner can now discuss the integrated admission rules and the remaining host input risk.
 Separate owner closure remains unrecorded for K2.1, K2.2a and K2.2b.
 
-The owner [plans a small packet](work/K2.2/owner-choice-b-03.md#decisions) before K2.3 to
-copy every host input, including caller and request, once at entry. It would cover reentry at
-every public entry and close the static check’s gap for required host members. That work and
-K2.3 remain unreleased. K2.3 covers settlement, uncertainty and completion.
+HOST-INPUT-01 is [released](work/HOST-INPUT-01/release-01.md) and not started. Every public
+Kernel entry will copy its host inputs, caller and request, once at entry and accept plain data
+only: an accessor, an inherited member or a Proxy is refused before any host code runs. This removes
+reentry through a control's own inputs on every path and closes the static check’s gap for required
+host members. A Kernel-issued caller handle is deferred until callers cross a process boundary.
+K2.3, which covers settlement, uncertainty and completion, follows it and remains unreleased.
 
 The benchmark has closed E1’s K1 work. Its K2 and K4 extensions remain open and E2 is planned.
 The three excluded schedules and D01-CHK-04 remain with K2.4. K2 stays open.
