@@ -48,17 +48,27 @@ export function runBoundaryDiagnosticSchedule(identity: string, observed?: (case
       const named = { get activationId() { identityReads++; return identity; }, writerEpoch: 1, available };
       const powered = !surface.startsWith("denied-");
       const actor = powered ? who : visible;
+      const control = (request: typeof named) =>
+        surface.endsWith("takeover") ? kernel.requestTakeover(actor, executionId, request)
+          : surface.endsWith("recovery") ? kernel.recoverExecution(actor, executionId, request)
+            : kernel.reportProtocolFailure(actor, executionId, request);
+      if (surface !== "outcome") {
+        // HOST-INPUT-01 (design 01 §4, §8.9): the named getter is a refusal row, refused at entry before any
+        // power check and before it runs; the large-identity diagnostic below keeps a plain request.
+        const parameter = surface.endsWith("protocol") ? "report" : "request";
+        assert.deepEqual(refused(control(named)), { classification: "malformed_value", reason: `host input ${parameter}.activationId is an accessor; the Kernel accepts plain data only`, position: 0, executionId: null });
+        assert.equal(identityReads, 0);
+        assert.deepEqual(accepted(kernel.inspect(visible, executionId)), before, "the refusal row records nothing");
+      }
       const result = surface === "outcome"
         ? kernel.submitOutcome(visible, { ...valid, get activationId() { identityReads++; return identity; }, get progress() { progressReads++; return null; } }, absent)
-        : surface.endsWith("takeover") ? kernel.requestTakeover(actor, executionId, named)
-          : surface.endsWith("recovery") ? kernel.recoverExecution(actor, executionId, named)
-            : kernel.reportProtocolFailure(actor, executionId, named);
+        : control({ activationId: identity, writerEpoch: 1, available });
       const refusal = refused(result);
       assert.equal(refusal.classification, !powered ? "unauthorized_control"
         : phase === "terminal" ? "terminal_destination"
           : phase === "resolved" && surface !== "outcome" ? "no_unresolved_exchange" : "stale_exchange");
       assertDiagnostic(refusal.reason);
-      assert.equal(identityReads, powered ? 1 : 0, "identity is captured once after control power");
+      assert.equal(identityReads, surface === "outcome" ? 1 : 0, "the Outcome identity is captured once; a control request is copied at entry and runs no getter");
       assert.equal(progressReads, surface === "outcome" ? 1 : 0, "Outcome content capture stays eager");
       assert.equal(refusal.executionId, executionId, "structured identity remains exact");
       assertOnlyRefusal(before, accepted(kernel.inspect(visible, executionId)), refusal);

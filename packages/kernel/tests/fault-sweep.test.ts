@@ -8,11 +8,11 @@
  * in `sweep/fault-scenarios.ts`; `fault-oracle.test.ts` holds the oracle's negative controls and the
  * exit inventory.
  *
- * This file runs the 37 scenarios whose calls make few operations: all 12 `reportProtocolFailure` and
- * all 17 `requestTakeover` scenarios, including review 11's seed (an exception immediately before the
+ * This file runs the 39 scenarios whose calls make few operations: all 13 `reportProtocolFailure` and
+ * all 18 `requestTakeover` scenarios (each with HOST-INPUT-01's entry-copy refusal), including review 11's seed (an exception immediately before the
  * takeover's new Activation is built; clean code leaves the view unchanged and the next input at
  * position 3) and review 12's five safety-callback exits, and the 8 refusals of the other two methods
- * that stop before value capture. The complete sweep of all 66 scenarios is
+ * that stop before value capture. The complete sweep of all 104 scenarios is
  * `npm run test:kernel-sweeps`.
  */
 
@@ -58,7 +58,7 @@ test("fault injection at every intercepted operation leaves only states a comple
   const failures = report.results.flatMap((result) => result.violations.map((violation) => `${result.name}: ${violation}`));
   assert.deepEqual(failures, [], "no fault leaves an unexplained state");
   assert.equal(run.status, 0, run.stderr);
-  assert.equal(report.scenarios, 37, "the maintained subset: 12 report, 17 takeover and 8 early refusal scenarios");
+  assert.equal(report.scenarios, 39, "the maintained subset: 13 report, 18 takeover and 8 early refusal scenarios");
   for (const operation of ["Object.freeze", "Object.defineProperty", "Object.getOwnPropertyDescriptor", "Reflect.apply", "Map.prototype.get", "Map.prototype.set"]) {
     assert.ok(report.intercepted.includes(operation), `${operation} is intercepted`);
   }

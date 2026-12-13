@@ -19,13 +19,14 @@ const MODEL = sourceModel(resolve(TESTS, "../src/coordinator.ts"));
 /**
  * The decision classes each K2.2a scenario reaches on clean code (the sweep's own record). K2.2b: one
  * contract check and no test admission (design B-01 §1.2), so the classes name the sole check.
+ * HOST-INPUT-01: the key is copied first with no `try`, so a fault there is thrown before the contract check;
+ * the earlier "the key could not be read: unknown_effect" class is no longer reached or permitted.
  */
 const K22A_CLASSES: Record<string, readonly string[]> = {
   "K2.2a attempt: refused, the input fails its contract": [
     "completed",
     "the contract check faulted before its call: contract_unavailable, nothing recorded",
     "the contract check's answer could not be read: contract_unavailable, nothing recorded",
-    "the key could not be read: unknown_effect, nothing recorded",
     "threw after the contract check, before the admission was recorded",
     "threw before the contract check: the no-call state",
   ],
@@ -33,7 +34,6 @@ const K22A_CLASSES: Record<string, readonly string[]> = {
     "completed",
     "the contract check faulted before its call: contract_unavailable, nothing recorded",
     "the contract check's answer could not be read: contract_unavailable, nothing recorded",
-    "the key could not be read: unknown_effect, nothing recorded",
     "threw after the contract check, before the admission was recorded",
     "threw before the contract check: the no-call state",
   ],
@@ -41,10 +41,9 @@ const K22A_CLASSES: Record<string, readonly string[]> = {
     "a contained fault: the uninjected decision",
     "completed",
     "the contract check faulted before its call: contract_unavailable, nothing recorded",
-    "the key could not be read: unknown_effect, nothing recorded",
     "threw before the contract check: the no-call state",
   ],
-  "K2.2a attempt: answered from the recorded refusal": ["completed", "the key could not be read: unknown_effect, nothing recorded", "threw before the contract check: the no-call state"],
+  "K2.2a attempt: answered from the recorded refusal": ["completed", "threw before the contract check: the no-call state"],
 };
 
 interface Report {

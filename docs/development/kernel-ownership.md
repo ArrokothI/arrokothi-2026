@@ -43,7 +43,7 @@ and moves live-object capture plus its own-array helper to SDK internal code (6 
 COORD-REFACTOR-01 adds the plan union, the state owner and its record shapes (19 Kernel files).
 K1.3 adds the injected clock's reading (`time.ts`) and the pure wait semantics (`waits.ts`): 21 Kernel files.
 K2.1 adds the Effect records (`effect-dispatch.ts`) and K2.2a the internal operation-contract port
-(`operation-port.ts`): 24 Kernel files; K2.2b production admission (`admission.ts`): 25. K2.2a adds the two contract zones, each importing the Kernel
+(`operation-port.ts`): 24 Kernel files; K2.2b production admission (`admission.ts`): 25; HOST-INPUT-01 entry copies (`host-input.ts`, `host-marker.ts`): 27. K2.2a adds the two contract zones, each importing the Kernel
 only through its package root and the stock zone also the SDK's root (design A-03 §1.7), and MCP's
 direct import of the SDK root (its producer's codec); through the SDK, MCP reaches the Kernel only via
 the SDK's named importers.
@@ -55,7 +55,7 @@ through its package root only, and `host-sdk` and `legacy-bridge` reach each oth
 
 | Zone | `.ts` files | Reaches `legacy-core` via | Reaches third-party |
 |---|---|---|---|
-| `target-kernel` | 25 | nothing | nothing |
+| `target-kernel` | 27 | nothing | nothing |
 | `legacy-core` | 143 | — | nothing |
 | `runtime-integrations` | 17 | `@arrokothi/core`, `@arrokothi/core/execution`, `@arrokothi/core/ports`, `@arrokothi/core/reference`, `@arrokothi/sdk` | `@langchain/core/documents`, `@langchain/textsplitters`, `@modelcontextprotocol/client`, `@modelcontextprotocol/server`, `@strands-agents/sdk` |
 | `operation-contract` | 7 | `@arrokothi/kernel` | nothing |

@@ -13,7 +13,7 @@
  * `hostMember` applies the same rule to an optional member of a trusted host object (amendment 02).
  */
 
-import { markedReceived } from "./host-input.ts";
+import { markedReceived } from "./host-marker.ts";
 import { appendAllOwn, appendOwn, descriptorGetter, descriptorValue, isDataDescriptor, readAt } from "./own-array.ts";
 import { identityTextIssue, isProxyValue, type ValueIssue } from "./values.ts";
 

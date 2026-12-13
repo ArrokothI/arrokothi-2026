@@ -67,8 +67,9 @@ objects, module namespaces and raw JSON objects, and accepted residuals R1–R3 
 kinds as declared limits. Its [owner choice 01](../docs/development/work/K1.1-correction-03/owner-choice-01.md)
 of 2026-10-12 accepted R4, hidden own entries, as the fourth residual, and named BINDING-01's bytes core
 as what removes it from the Kernel. [Values](concepts/values.md#fixed-semantic-limits) states the result and
-retires decision-04 item 1's live-Proxy exclusion. It does not cover request envelopes, which
-BINDING-01 owns. The packet's [owner choice 02](../docs/development/work/K1.1-correction-03/owner-choice-02.md)
+retires decision-04 item 1's live-Proxy exclusion. It does not cover request envelopes: BINDING-01
+kept them under the envelope rule, and HOST-INPUT-01 then copies a host entry's request at entry as plain
+data, leaving that rule to the Runtime's Outcome envelope and the wrapper. The packet's [owner choice 02](../docs/development/work/K1.1-correction-03/owner-choice-02.md)
 and [design 03 check](../docs/development/work/K1.1-correction-03/design-03-check.md) require one stop
 representation distinct from accepted values and immediate propagation before further capture
 bookkeeping, with only the bounded stop issue, paired cycle unwind and fixed root refusal packaging

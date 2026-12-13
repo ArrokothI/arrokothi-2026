@@ -7471,8 +7471,8 @@
           "edits": [
             {
               "path": "packages/kernel/src/state.ts",
-              "before": "import { creationRequestIdKey, inputIdKey, mayReachScope, type AuthenticatedCaller, type InputId, type Receipt } from \"./identity.ts\";",
-              "after": "import { hostMember } from \"./envelope.ts\";\nimport { creationRequestIdKey, inputIdKey, mayReachScope, type AuthenticatedCaller, type InputId, type Receipt } from \"./identity.ts\";"
+              "before": "import { creationRequestIdKey, inputIdKey, type InputId, type Receipt } from \"./identity.ts\";",
+              "after": "import { hostMember } from \"./envelope.ts\";\nimport { creationRequestIdKey, inputIdKey, type InputId, type Receipt } from \"./identity.ts\";"
             },
             {
               "path": "packages/kernel/src/state.ts",
@@ -7480,7 +7480,7 @@
               "after": "    const refusal = plan.refusal;\n    const probe = hostMember(plan, \"refusal\");\n    const position = refusal.position;\n"
             }
           ],
-          "id": "mutation-d216b9ae922ef69c11cf508e47522b488244753d25ec86c132fd574e28e3e9b1"
+          "id": "mutation-4ab838483b206d3369ee9b008a90a996ff5ebd9555b68da47d77ed1f821ea82b"
         }
       ]
     },
@@ -10374,11 +10374,11 @@
             },
             {
               "path": "packages/kernel/src/coordinator.ts",
-              "before": "    return ok(this.#accept(record, intent, capture.outcome, caller, reading, basis));",
-              "after": "    if (submission !== intent.submission) {\n      if (identityUsable) {\n        return err(\n          this.#refusal(\n            \"unauthorized_submission\",\n            `Outcome for Activation ${diagnosticIdentity(activationId)} presents no submission authority for the current attempt at writer epoch ${currentEpoch}; an inspected Activation does not authorize answering it`,\n            record,\n          ),\n        );\n      }\n      return err(\n        this.#refusal(\n          \"unauthorized_submission\",\n          `The proposal's Activation identity was not usable; the proposal presents no submission authority for the current attempt at writer epoch ${currentEpoch}; an inspected Activation does not authorize answering it`,\n          record,\n        ),\n      );\n    }\n    return ok(this.#accept(record, intent, capture.outcome, caller, reading, basis));"
+              "before": "    return ok(this.#accept(record, intent, capture.outcome, actor, reading, basis));",
+              "after": "    if (submission !== intent.submission) {\n      if (identityUsable) {\n        return err(\n          this.#refusal(\n            \"unauthorized_submission\",\n            `Outcome for Activation ${diagnosticIdentity(activationId)} presents no submission authority for the current attempt at writer epoch ${currentEpoch}; an inspected Activation does not authorize answering it`,\n            record,\n          ),\n        );\n      }\n      return err(\n        this.#refusal(\n          \"unauthorized_submission\",\n          `The proposal's Activation identity was not usable; the proposal presents no submission authority for the current attempt at writer epoch ${currentEpoch}; an inspected Activation does not authorize answering it`,\n          record,\n        ),\n      );\n    }\n    return ok(this.#accept(record, intent, capture.outcome, actor, reading, basis));"
             }
           ],
-          "id": "mutation-86b76c972f56d502c688dc7025cd17c334db3f7fcba2ec87c1833a4c3bdcea8e"
+          "id": "mutation-aaf7f634b2df4c67373ea0d1ee5679ca415402c55fd06954379491b340c85864"
         }
       ],
       "category": "historical-family-adoption",
@@ -12848,18 +12848,18 @@
               ]
             }
           ],
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const controls = caller.controlScopes;",
-          "id": "mutation-f497faffa4b48efc161fda566ef674b5654781fa5943f68d7d958c15e26967cf"
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  const controlScopes = (value as AuthenticatedCaller).controlScopes;",
+          "id": "mutation-87a878e31e699f3ce94664a26a5bd46d9e78162045f154544dfd707078857f11"
         },
         {
           "name": "k12c1-round7-r1",
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R1",
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const { \"controlScopes\": controls } = caller;",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  const { \"controlScopes\": controlScopes } = value as AuthenticatedCaller;",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/host-members.test.ts",
@@ -12869,15 +12869,15 @@
               ]
             }
           ],
-          "id": "mutation-bc9e39c2cc531603eabb14fbd885b585b40842f5e8ed36e3b2b3f1e35bf30fb0"
+          "id": "mutation-6107ecbe566ea82bee8df2e5c0436c7372d2a50d4fcac950f995a195c4d1222b"
         },
         {
           "name": "k12c1-round7-r2",
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R2",
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const { [\"controlScopes\"]: controls } = caller;",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  const { [\"controlScopes\"]: controlScopes } = value as AuthenticatedCaller;",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/host-members.test.ts",
@@ -12887,15 +12887,15 @@
               ]
             }
           ],
-          "id": "mutation-36e2efb3c55ae40d5038634393b61bf80af73d8c0200563a9687613784298704"
+          "id": "mutation-21ab67fe3525bd1b2a34058a3e1d0d58674a86d6e6de62d42b5fc15383bc55e3"
         },
         {
           "name": "k12c1-round7-r3",
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R3",
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  let controls: readonly string[] | undefined;\n  ({ controlScopes: controls } = caller);",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  let controlScopes: readonly string[] | undefined;\n  ({ controlScopes } = value as AuthenticatedCaller);",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/host-members.test.ts",
@@ -12905,15 +12905,15 @@
               ]
             }
           ],
-          "id": "mutation-7520310e03fa93cf1244d08afd724293e178147d7af2006d368269ca47eaedd2"
+          "id": "mutation-34e905a13e1b418c2f7f6824d10f95afd4bf62fe69286f65a29811d38299d868"
         },
         {
           "name": "k12c1-round7-r4",
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R4",
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const { controlScopes: controls } = caller;",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  const { controlScopes } = value as AuthenticatedCaller;",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/host-members.test.ts",
@@ -12923,15 +12923,15 @@
               ]
             }
           ],
-          "id": "mutation-448a8649eefb793cbf383eb65b68666e4ae6e54509bb48f577f2ef6d04821b03"
+          "id": "mutation-dd1640ac81923ba91cd86d86457d5cdab3669214828e5a999629edb542bdfaef"
         },
         {
           "name": "k12c1-round7-r5",
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R5",
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const controls: readonly string[] | undefined = (caller as Required<AuthenticatedCaller>).controlScopes;",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  const controlScopes: readonly string[] | undefined = (value as Required<AuthenticatedCaller>).controlScopes;",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/host-members.test.ts",
@@ -12941,15 +12941,15 @@
               ]
             }
           ],
-          "id": "mutation-8d5e5f7d2a2e41ab2c02300f0cce2c9ea941e402a373310ecf2ec087b8940f61"
+          "id": "mutation-1e09856badaac85c22497265f9330083a50ae7e22b89f91a86c033560cc1bc23"
         },
         {
           "name": "k12c1-round7-r6",
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R6",
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const { ...hostView } = caller;\n  const controls = hostView.controlScopes;",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  const { ...hostView } = value as AuthenticatedCaller;\n  const controlScopes = hostView.controlScopes;",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/host-members.test.ts",
@@ -12959,7 +12959,7 @@
               ]
             }
           ],
-          "id": "mutation-c110e81b6cfdaf221d43e0daafb3e5c47a9b068ea209dbdac4afdba64f1303c2"
+          "id": "mutation-bdc64ffa928cb76f497b10a6711b0d16d303d14e3b1d72c8adddae9c865f02f7"
         }
       ],
       "category": "historical-family-adoption",
@@ -13294,19 +13294,19 @@
           "name": "k12c1-round7-r6-inherited-host",
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R6",
-          "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const { ...hostView } = caller;\n  const controls = hostView.controlScopes;",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  const controlScopes = optionalList(state, holder, \"controlScopes\", root);",
+          "after": "  const { ...hostView } = value as AuthenticatedCaller;\n  const controlScopes = hostView.controlScopes;",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/host-members.test.ts",
               "path": [
                 "correction DEC-8 controlScopes comes from the caller, never from Object.prototype",
-                "controlScopes inherited from the host's own prototype object is still honored"
+                "controlScopes inherited from the host's own prototype object is refused as inherited"
               ]
             }
           ],
-          "id": "mutation-c110e81b6cfdaf221d43e0daafb3e5c47a9b068ea209dbdac4afdba64f1303c2"
+          "id": "mutation-bdc64ffa928cb76f497b10a6711b0d16d303d14e3b1d72c8adddae9c865f02f7"
         }
       ],
       "category": "historical-family-adoption",
@@ -13388,9 +13388,9 @@
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R7",
           "path": "packages/kernel/src/coordinator.ts",
-          "before": "  const controls = hostMember(caller, \"controlScopes\") as readonly string[] | undefined;",
-          "after": "  const controls = \"controlScopes\" in caller ? (hostMember(caller, \"controlScopes\") as readonly string[] | undefined) : undefined;",
-          "id": "mutation-19985724e5732c3056cc91452b2d6e09fbb198b9ce00593cf85f474109780a6d"
+          "before": "  const controls = caller.controlScopes;",
+          "after": "  const controls = \"controlScopes\" in caller ? caller.controlScopes : undefined;",
+          "id": "mutation-31629b84a43727979567b31ae6529a0842011ef91afe50e298355d451b6b51c7"
         }
       ],
       "category": "historical-family-adoption",
@@ -13589,9 +13589,9 @@
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations-07#R12",
           "path": "packages/kernel/src/coordinator.ts",
-          "before": "    const named = captureAttempt(request, issues);\n    if (named === null) {\n      return err(this.#refusal(\"malformed_value\", `takeover request",
-          "after": "    const named = request.writerEpoch === undefined ? null : captureAttempt(request, issues);\n    if (named === null) {\n      return err(this.#refusal(\"malformed_value\", `takeover request",
-          "id": "mutation-ca1c9b7dfe377b200b3758794a602198374c206f256df0b4aaa7c5a1d4f306ec"
+          "before": "    const named = captureAttempt(given, issues);\n    if (named === null) {\n      return err(this.#refusal(\"malformed_value\", `takeover request",
+          "after": "    const named = request.writerEpoch === undefined ? null : captureAttempt(given, issues);\n    if (named === null) {\n      return err(this.#refusal(\"malformed_value\", `takeover request",
+          "id": "mutation-9063df93567a7daa10d8b02f95dbdd00f1481db3bc220b9f303c5a8480896d43"
         }
       ],
       "category": "historical-family-adoption",
@@ -14461,8 +14461,8 @@
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations#I4",
           "path": "packages/kernel/src/outcome.ts",
-          "before": "const activationOk = activationField.ok && acceptActivationIdentity(activationField.observed, \"activationId\", issues);\n  const writerEpoch",
-          "after": "const activationOk = activationField.ok && acceptIdentityText(activationField.observed, \"activationId\", issues);\n  const writerEpoch",
+          "before": "const activationOk = acceptActivationIdentity(activationObserved, \"activationId\", issues);\n  const writerEpoch",
+          "after": "const activationOk = acceptIdentityText(activationObserved, \"activationId\", issues);\n  const writerEpoch",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/activation-identity.test.ts",
@@ -14471,7 +14471,7 @@
               ]
             }
           ],
-          "id": "mutation-d2509d12b787defa682c62f4e01bf668b8143b285e2148b9fcfa4202dd8aeead"
+          "id": "mutation-5fbf69392a5222aaa4e2502b80aa2448298b754b4ff9699db1171f0bf2cd00ed"
         }
       ],
       "category": "historical-family-adoption",
@@ -14515,8 +14515,8 @@
           "operator": "historical-decision-ablation",
           "obligation": "family.k12c1.ablations#I5",
           "path": "packages/kernel/src/outcome.ts",
-          "before": "const activationOk = activationField.ok && acceptActivationIdentity(activationField.observed, \"activationId\", issues);\n  const availableField",
-          "after": "const activationOk = activationField.ok && acceptIdentityText(activationField.observed, \"activationId\", issues);\n  const availableField",
+          "before": "const activationOk = acceptActivationIdentity(activationObserved, \"activationId\", issues);\n  const available = request.available;",
+          "after": "const activationOk = acceptIdentityText(activationObserved, \"activationId\", issues);\n  const available = request.available;",
           "expected_targets": [
             {
               "file": "packages/kernel/tests/activation-identity.test.ts",
@@ -14525,7 +14525,7 @@
               ]
             }
           ],
-          "id": "mutation-616cebbed218ffd0c5db6e7a33c73a8eca0b0823fdcd7c94fc0b614e61f2a593"
+          "id": "mutation-2e43fa011652c2594fa9b64240d874feca96096e2238b1c15c3faf00ec4879ac"
         }
       ],
       "category": "historical-family-adoption",

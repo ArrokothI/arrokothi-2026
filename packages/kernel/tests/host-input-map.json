@@ -1,0 +1,742 @@
+{
+  "version": 1,
+  "packet": "HOST-INPUT-01",
+  "design": "docs/development/work/HOST-INPUT-01/design-01.md §4 and §8.9, as amended",
+  "base": "a710f9c7b8f61ed6b4af31a639f1cdadc0460f78",
+  "scope": [
+    "packages/kernel/tests",
+    "tests",
+    "packages/sdk/tests"
+  ],
+  "check": "docs/development/work/HOST-INPUT-01/host-input-map.test.ts, run by the packet spec (design 01 §3): every path `git diff --name-status <base>` names in the scope is listed with its status and nothing else is; every added, removed or changed row ID of a manifest that existed at the base is listed under manifests, and nothing else is",
+  "grammar": {
+    "refusal row": "the test keeps its schedule and now expects the entry copy's refusal in the entry's channel, with zero getter or trap calls and nothing recorded",
+    "plain twin": "the original assertion, with the pollution installed immediately before entry and a plain-data input",
+    "serial twin": "the nested decision made first, then the outer call with plain data",
+    "read count": "the read counts of the scope scan, through the public mayReachScope",
+    "anchor": "a source anchor of a static check or mutant renamed to the copied names",
+    "oracle": "a decision class or control of the DEC-9 fault oracle",
+    "manifest": "a row manifest; its changed row IDs are listed under manifests",
+    "retired": "an ablation whose mutant no longer changes behavior, with the fixture that catches it",
+    "helper": "test infrastructure; no expectation changes",
+    "runner": "registers a manifest's rows as tests",
+    "fixture": "a packet-tools fixture",
+    "new": "a new test or file"
+  },
+  "files": {
+    "packages/kernel/tests/admission-ablation.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "ABL-B15 and ABL-B16 each red on their rows",
+          "new": "retired=equivalent: each mutant moves a caller or approver read that is now a read of the frozen copy, so every row stays green; the runner checks equivalence and names the R1 must-fail fixture on the same actor (B15: MF-1e, B16: MF-1b)",
+          "kind": "retired",
+          "ref": "design 01 §4 ABL rows; §8.4"
+        },
+        {
+          "old": "-",
+          "new": "test \"HOST-INPUT-01: each retired ablation is caught by an R1 must-fail fixture on the same actor\"",
+          "kind": "new",
+          "ref": "design 01 §8.4"
+        }
+      ]
+    },
+    "packages/kernel/tests/admission-cases.json": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "15 key-point rows, 8 CS-NS rows, ABL-B15/B16 as expected red",
+          "new": "refusal rows (see manifests), ABL-B15/B16 retired as equivalent, 8 PG-SHAPE rows added; `points` names the copy point; `written` updated",
+          "kind": "manifest",
+          "ref": "design 01 §4"
+        }
+      ]
+    },
+    "packages/kernel/tests/admission-family.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "familyCases(runs, prefixes)",
+          "new": "familyCases(runs, prefixes, rows = MANIFEST.rows): host-input-cases.test.ts reuses the family registration; no row's semantics change",
+          "kind": "helper",
+          "ref": "design 01 §8.9"
+        }
+      ]
+    },
+    "packages/kernel/tests/admission-runs.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "CS-NS runners: a reentrant namespace getter makes the nested control",
+          "new": "the getter is refused at entry (zero reads, nothing recorded), then `attempt=` and `next=` give the serial answer",
+          "kind": "refusal row + serial twin",
+          "ref": "design 01 §4 CS-NS"
+        },
+        {
+          "old": "key-point runners: a key getter or Proxy reenters at a key read",
+          "new": "refusal rows: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded",
+          "kind": "refusal row",
+          "ref": "design 01 §4 key-point rows"
+        },
+        {
+          "old": "-",
+          "new": "COUNTED_SHAPES for the 8 new PG-SHAPE rows; refusalText, Counters, countersOf, stateText; exports used by host-input-runs.ts",
+          "kind": "helper",
+          "ref": "design 01 §2.3, §8.11"
+        }
+      ]
+    },
+    "packages/kernel/tests/ambient-reads.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "hostMember list includes mayApproveScope, mayCancelScope, mayControlScope",
+          "new": "removed: the three power helpers read the entry copy's own lists, not the host caller",
+          "kind": "anchor",
+          "ref": "design 01 §8.9"
+        }
+      ]
+    },
+    "packages/kernel/tests/binding-facade.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "create, input and recovery requests wrapped lazily in envelope proxies",
+          "new": "converted eagerly into shape-preserving copies (prototype kept, accessors re-created and never called, a Proxy left for the core); the Outcome adapter stays lazy",
+          "kind": "helper",
+          "ref": "design 01 §4.1, §8.6"
+        }
+      ]
+    },
+    "packages/kernel/tests/byte-consumers.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "B1-1: an initialInput getter mutates the earlier roots' buffers",
+          "new": "refusal row (`request.initialInput is an accessor`, zero reads) + plain twin that mutates the host buffers after the call returns; the retained values keep the entry bytes",
+          "kind": "refusal row + plain twin",
+          "ref": "design 01 §4 byte-consumers.test.ts:76-86"
+        }
+      ]
+    },
+    "packages/kernel/tests/byte-shadow-child.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "`between`: the shadow installed from an authorityContext getter during createExecution",
+          "new": "installed after the first createExecution returns; the byte shadows' oracle is unchanged",
+          "kind": "plain port",
+          "ref": "not in the design table; consequence of the copy (implementation-01)"
+        }
+      ]
+    },
+    "packages/kernel/tests/cancellation.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "a cancelScopes getter that completes the exchange: the cancellation then reports COMPLETED",
+          "new": "a cancelScopes getter is refused at entry; completing first, the cancellation then reports COMPLETED (refusal row with zero reads and an unchanged view, then the serial twin)",
+          "kind": "refusal row + serial twin",
+          "ref": "design 01 §4 cancellation.test.ts:434 (K13-A15)"
+        }
+      ]
+    },
+    "packages/kernel/tests/canonical-intrinsics.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "CODEC_FILES: canonical-bytes, values, value-types, envelope, own-array",
+          "new": "host-marker.ts added: envelope.ts names an entry copy's scalar marker, so the marker module is a transitive local helper held to the same load-time-intrinsic rule",
+          "kind": "anchor",
+          "ref": "not in the design table; consequence of the marker module (implementation-01)"
+        }
+      ]
+    },
+    "packages/kernel/tests/contract-oracle.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "K22A_CLASSES include \"the key could not be read: unknown_effect, nothing recorded\"",
+          "new": "removed from all four K2.2a scenarios: the key is copied first with no try, so a fault there is \"threw before the contract check\"",
+          "kind": "oracle",
+          "ref": "design 01 §8.2 (no catch-all), §8.8"
+        }
+      ]
+    },
+    "packages/kernel/tests/control-commits.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "anchors `caller`, `request` and `mayReachScope(caller, …)` in the commit mutants",
+          "new": "`actor`, `given` and `reachesScope(caller, …)`: the same mutants on the copied names",
+          "kind": "anchor",
+          "ref": "design 01 §8.9"
+        }
+      ]
+    },
+    "packages/kernel/tests/control-observation.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "control request getter reentry ${outer}/${inner} checks the post-observation state",
+          "new": "control request getter reentry ${outer}/${inner} is refused at entry; the serial twin checks the post-inner state",
+          "kind": "refusal row + serial twin",
+          "ref": "design 01 §4 control-observation.test.ts"
+        }
+      ]
+    },
+    "packages/kernel/tests/counting.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "counter, countingProxy, countingGetter, countingSetter: the read counters of the refusal rows",
+          "kind": "helper",
+          "ref": "design 01 §2.4"
+        }
+      ]
+    },
+    "packages/kernel/tests/creation.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "payloadGetterInput (sites 468, 541, 697, 785) installs pollution from an initialInput payload getter",
+          "new": "plain twins: the helper installs the pollution once, while the case evaluates the call's argument; describe \"HOST-INPUT-01 (design 01 §4): the converted payload getters\" adds the refusal row \"HOST-INPUT-01: a payload getter is refused before it runs\"",
+          "kind": "plain twin + refusal row",
+          "ref": "design 01 §4 creation.test.ts"
+        },
+        {
+          "old": "revoked request: scope unstable_representation; revoked initialInput: located unstable_representation",
+          "new": "`host input request is a Proxy`; `host input request.initialInput is a Proxy`",
+          "kind": "refusal row",
+          "ref": "design 01 §4; §2.4"
+        },
+        {
+          "old": "authorityContext getter installs Object.prototype fields (1094-1120)",
+          "new": "refusal row (`request.authorityContext is an accessor`, nothing installed) + plain twin with the fields installed immediately before entry",
+          "kind": "refusal row + plain twin",
+          "ref": "design 01 §4"
+        },
+        {
+          "old": "a field carried only by inheritance reads as missing",
+          "new": "a field carried only by inheritance is refused as inherited (HOST-INPUT-01; was: reads as missing): `request.creationKey is inherited`",
+          "kind": "refusal row",
+          "ref": "design 01 §2.4, owner choice 01"
+        }
+      ]
+    },
+    "packages/kernel/tests/dispatch.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "K11-R4-DISP-01 the batch bound is observed once: a 1,1,0 shifting getter selects the validated bound",
+          "new": "K11-R4-DISP-01 the batch bound is observed once: a 1,1,0 shifting getter is refused before it runs; a plain bound selects its prefix",
+          "kind": "refusal row + plain twin",
+          "ref": "design 01 §4 dispatch.test.ts:203"
+        },
+        {
+          "old": "a bound getter pollutes Number.isInteger (224)",
+          "new": "pollution installed before entry; {bound:\"2\"} is still invalid_batch_bound",
+          "kind": "plain twin",
+          "ref": "design 01 §4"
+        },
+        {
+          "old": "trappingOptions, descriptorTrappingOptions and the inline options install pollution from a bound getter",
+          "new": "each installs on call and returns a plain {bound}",
+          "kind": "plain twin",
+          "ref": "design 01 §4"
+        },
+        {
+          "old": "a bound carried only by inheritance reads as missing",
+          "new": "a bound carried only by inheritance is refused as inherited (HOST-INPUT-01; was: reads as missing): `options.bound is inherited`",
+          "kind": "refusal row",
+          "ref": "design 01 §2.4"
+        },
+        {
+          "old": "-",
+          "new": "HOST-INPUT-01: a bound getter is refused before it runs, and records nothing",
+          "kind": "refusal row",
+          "ref": "design 01 §4"
+        },
+        {
+          "old": "payloadGetterInput (588, 658)",
+          "new": "plain twins as in creation; describe \"HOST-INPUT-01 (design 01 §4): the converted payload getters\" adds \"HOST-INPUT-01: a payload getter is refused before it runs\"",
+          "kind": "plain twin + refusal row",
+          "ref": "design 01 §4"
+        }
+      ]
+    },
+    "packages/kernel/tests/fault-oracle.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "EXAMPLE_CLASSES: the six report scenarios reach the contained malformed_value refusal (and, without a diagnostic, the uninjected decision)",
+          "new": "they reach \"threw: no-call state\" instead: the report is copied first with no try; their 30 per-class part tests are gone",
+          "kind": "oracle",
+          "ref": "design 01 §8.2, §8.8"
+        },
+        {
+          "old": "\"a recorded refusal is this Execution's next one\" draws its refusal from report: enter a protocol hold",
+          "new": "from takeover: accepted, clearing a protocol hold; test names unchanged (oracle-controls.json)",
+          "kind": "oracle",
+          "ref": "design 01 §8.8"
+        },
+        {
+          "old": "K21_CLASSES and K22B_CLASSES include \"the key could not be read: unknown_effect, nothing recorded\"",
+          "new": "removed (4 per-class part tests gone)",
+          "kind": "oracle",
+          "ref": "design 01 §8.8"
+        },
+        {
+          "old": "-",
+          "new": "example \"report: refused by the entry copy, an inherited member\" (10 part tests) and describe \"HOST-INPUT-01: a copy refusal is its declared refusal and the no-call state\" (7 tests): a wrong classification, position, reason, Execution or state is reported, uninjected and after a fault",
+          "kind": "new",
+          "ref": "design 01 §8.8 (HI01-CHK-08)"
+        }
+      ]
+    },
+    "packages/kernel/tests/fault-sweep.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "the maintained subset: 37 scenarios (12 report, 17 takeover, 8 early refusals); the complete sweep named as 66 scenarios",
+          "new": "39: the subset's report: and takeover: prefixes now also select the two entry-copy refusal scenarios (13 report, 18 takeover, 8 early refusals); the complete sweep is 104 scenarios (the comment said 66; the base had 100); every other assertion unchanged",
+          "kind": "count",
+          "ref": "design 01 §8.8"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-cases.json": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "70 expected observations (HI-3 shapes, the check counterexamples, the inherited-accounts rule), committed before their runners",
+          "kind": "manifest",
+          "ref": "design 01 §8"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-cases.test.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "registers one test per host-input-cases.json row through familyCases",
+          "kind": "runner",
+          "ref": "design 01 §8"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-entries.test.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "the entry table against the runtime surface by reflection: 22 entries, 13 coordinator methods then 9 facade members",
+          "kind": "new",
+          "ref": "design 01 §8.4"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-entries.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "ENTRY_TABLE, HANDOFFS, HOST_TYPES, COPIED_TYPES",
+          "kind": "new",
+          "ref": "design 01 §8.4"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-fixtures.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "the must-fail fixtures of the static rules (MF-1a to MF-8), shared by the guard and the ablation test",
+          "kind": "new",
+          "ref": "design 01 §8.4"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-guard.test.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "checkEntryCopies on the source and on each must-fail fixture; the brand mutant",
+          "kind": "new",
+          "ref": "design 01 §8.4 (HI-5)"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-map.json": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "this map; docs/development/work/HOST-INPUT-01/host-input-map.test.ts checks it in the packet spec",
+          "kind": "new",
+          "ref": "design 01 §3 (HI-4), §8.9"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-runs.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "the runners of host-input-cases.json",
+          "kind": "runner",
+          "ref": "design 01 §8"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-members.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "takeover request getter installs an inherited isSafeToReplace (75)",
+          "new": "refusal row + plain twin: the inherited isSafeToReplace installed before entry still answers unsafe_replacement",
+          "kind": "refusal row + plain twin",
+          "ref": "design 01 §4 host-members.test.ts:75"
+        },
+        {
+          "old": "controlScopes inherited from the host's own prototype object is still honored",
+          "new": "controlScopes inherited from the host's own prototype object is refused as inherited (`caller.controlScopes is inherited`; setup by a clean actor; view unchanged). Narrows accepted DEC-8.",
+          "kind": "refusal row",
+          "ref": "design 01 §4 host-members.test.ts:221-227; release 01 decision 2"
+        }
+      ]
+    },
+    "packages/kernel/tests/ingress.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "withPayloadGetter (580, 654, 745, 832)",
+          "new": "plain twins: the helper installs when the request is evaluated; describe \"HOST-INPUT-01 (design 01 §4): the converted payload getters\" adds \"HOST-INPUT-01: a payload getter is refused before it runs\"",
+          "kind": "plain twin + refusal row",
+          "ref": "design 01 §4"
+        },
+        {
+          "old": "an unreadable or absent ingress envelope answers as an unknown destination",
+          "new": "an unreadable ingress envelope is refused by the copy; an absent one answers as an unknown destination (revoked: `host input request is a Proxy`; null: unknown_destination, as a missing destination)",
+          "kind": "refusal row",
+          "ref": "design 01 §2.4"
+        }
+      ]
+    },
+    "packages/kernel/tests/origin-regressions.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "the listing scan counts positions through Proxy scopes lists (19)",
+          "new": "plain listing; a Proxy list is a TypeError refusal with zero reads; the scan's positions counted through the public mayReachScope",
+          "kind": "refusal row + read count",
+          "ref": "design 01 §4 origin-regressions.test.ts:25"
+        },
+        {
+          "old": "creation and ingress retain each shifting envelope getter's first observation",
+          "new": "creation and ingress refuse shifting envelope getters at entry; plain requests are retained exactly",
+          "kind": "refusal row + plain twin",
+          "ref": "not in the design table; same rule as §4 (implementation-01)"
+        }
+      ]
+    },
+    "packages/kernel/tests/receipts.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "K11-R1-ID-01: coordinator scope reads counted through Proxy scopes lists (6 cases)",
+          "new": "Proxy callers are refusal rows (zero reads); the read counts go through the public mayReachScope; plain callers keep the coordinator answers",
+          "kind": "refusal row + read count",
+          "ref": "design 01 §4 receipts.test.ts:178"
+        },
+        {
+          "old": "-",
+          "new": "HOST-INPUT-01: every visibility check is the full scan on the frozen copy (structural)",
+          "kind": "new",
+          "ref": "design 01 §4"
+        }
+      ]
+    },
+    "packages/kernel/tests/recovery-ambient.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "review-09 matrix: resultingEpoch installed from the control request's activationId getter",
+          "new": "control transitions install before the call (beforeCall) with a plain request; outcome-end keeps its observation-time install; the getter install point is a refusal row",
+          "kind": "plain twin + refusal row",
+          "ref": "design 01 §4; §8.9"
+        },
+        {
+          "old": "-",
+          "new": "describe \"HOST-INPUT-01: a control request's own getter is refused before it runs\" (${transition}: the review-09 install point is refused with zero getter calls)",
+          "kind": "refusal row",
+          "ref": "design 01 §4"
+        }
+      ]
+    },
+    "packages/kernel/tests/refusal-diagnostics-fixture.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "control surfaces read a named getter on the control request (21 cases x 3 identities)",
+          "new": "refusal row with the getter (zero reads, nothing recorded), then the large-identity diagnostic with a plain request; identity reads 1 for the Outcome only",
+          "kind": "refusal row + plain twin",
+          "ref": "design 01 §8.9"
+        }
+      ]
+    },
+    "packages/kernel/tests/review-11-probes.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "three arms install resultingEpoch from the report's activationId getter",
+          "new": "each arm: refusal row (`report.activationId is an accessor`, nothing installed, view unchanged), then a plain report and the install before inspection",
+          "kind": "refusal row + plain twin",
+          "ref": "design 01 §4 review-11-probes.test.ts:40"
+        }
+      ]
+    },
+    "packages/kernel/tests/state-plans.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "the listing takes the host caller `author`",
+          "new": "it takes copyCallerEntry(author).actor, as the coordinator passes it; mutant anchors renamed to reachesScope",
+          "kind": "anchor",
+          "ref": "design 01 §8.9"
+        }
+      ]
+    },
+    "packages/kernel/tests/sweep/fault-oracle.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "Expect without a copy refusal",
+          "new": "Expect { copyRefused }, copyRefusalOf, classifyCopyRefusal and the checkContext branch, compared by the existing part comparisons; no CHECKS body changed",
+          "kind": "oracle",
+          "ref": "design 01 §8.8"
+        },
+        {
+          "old": "attemptDecisions: \"the key could not be read: unknown_effect\"; controlDecisions: unreadable Execution, Effect, contract or decision",
+          "new": "removed: the copy has no try, so those faults are thrown with the no-call state; the policy rule's contained unsupported_form stays (HI01-CHK-01)",
+          "kind": "oracle",
+          "ref": "design 01 §8.2"
+        }
+      ]
+    },
+    "packages/kernel/tests/sweep/fault-scenarios.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "100 scenarios",
+          "new": "104: one copy-refusal scenario per swept control appended; no scenario edited",
+          "kind": "manifest",
+          "ref": "design 01 §8.8"
+        }
+      ]
+    },
+    "packages/kernel/tests/types/host-input-copies.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "type-checked only: a brandless twin of every copied type fails at each private consumer (@ts-expect-error), and a real copy is accepted; the guard deletes the brand and requires every directive to become unused",
+          "kind": "new",
+          "ref": "design 01 §8.4"
+        }
+      ]
+    },
+    "packages/kernel/tests/waits-timers.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "each key field is observed once, own fields only",
+          "new": "an accessor or inherited key field answers malformed timer key without a read (reads [], view unchanged)",
+          "kind": "refusal row",
+          "ref": "design 01 §4 waits-timers.test.ts:208-219"
+        }
+      ]
+    },
+    "packages/kernel/tests/whole-view-ambient.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "review-10: 30 comparisons install resultingEpoch from the control request's activationId getter",
+          "new": "control transitions install before the call with a plain request; the history is built; describe \"HOST-INPUT-01: the review-10 install point on a control request is refused before it runs\" (${transition}: the activationId getter is refused, nothing is recorded)",
+          "kind": "plain twin + refusal row",
+          "ref": "design 01 §8.9"
+        }
+      ]
+    },
+    "packages/kernel/tests/zone-analysis.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "-",
+          "new": "checkEntryCopies: rules R1 to R5 over the entry table",
+          "kind": "new",
+          "ref": "design 01 §8.4 (HI-5)"
+        }
+      ]
+    },
+    "packages/kernel/tests/zone-inventory.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "-",
+          "new": "entries for host-input.ts and host-marker.ts (the marker assertion, the holder escape, the positional ID)",
+          "kind": "anchor",
+          "ref": "design 01 §8.9"
+        }
+      ]
+    },
+    "tests/conformance/architecture/kernel-landing-zone.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "the reachable Kernel file list (25 files)",
+          "new": "adds host-input.ts and host-marker.ts (27, as docs/development/kernel-ownership.md's inventory row); same line count, so no suite target moves",
+          "kind": "inventory",
+          "ref": "design 01 §8.2"
+        }
+      ]
+    },
+    "tests/fixtures/packet-tools/adoption.json": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "triage leaf pointers to the five renamed tests (creation, dispatch x2, ingress, host-members)",
+          "new": "renamed to the converted tests (116 pointers); each still shows that ambient or reentrant host state cannot answer, now by a refusal",
+          "kind": "pointer",
+          "ref": "design 01 §4"
+        },
+        {
+          "old": "triage leaf pointers to the report scenarios' fault-oracle parts in the classes they no longer reach (refused: exactly one refusal recorded; accepted after a contained fault)",
+          "new": "dropped (810 pointers); every list keeps its other scenarios' parts, none empties",
+          "kind": "pointer",
+          "ref": "design 01 §8.2, §8.8"
+        },
+        {
+          "old": "suite targets: the five control-observation getter schedules and the origin-regressions shifting-getter and listing targets",
+          "new": "re-pointed to the refusal row + twin tests, relation authorized_replacement (owner choice 02), anchors updated (reads 0; the refusal; the copy's listing)",
+          "kind": "target",
+          "ref": "design 01 §4"
+        },
+        {
+          "old": "suite targets in dispatch.test.ts and origin-regressions.test.ts at shifted declarations",
+          "new": "declarations moved to the current lines (23 targets); titles and anchors unchanged",
+          "kind": "target",
+          "ref": "line shifts only"
+        },
+        {
+          "old": "mutant IDs of the 14 re-anchored registry mutants (below)",
+          "new": "the recomputed content keys",
+          "kind": "pointer",
+          "ref": "mutations.json"
+        }
+      ]
+    },
+    "tests/fixtures/packet-tools/mutations.json": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "k12c1.adopt-recovery-h15 (7 mutants), h21's rest-copy mutant: an ordinary controlScopes read in mayControlScope (coordinator.ts)",
+          "new": "the same seven syntactic reads moved into the copier (host-input.ts actorFields), since mayControlScope now reads the frozen copy; still killed by the residue tests; h21's expected target is the renamed refused-as-inherited test",
+          "kind": "re-anchor",
+          "ref": "design 01 §8.2; release 01 decision 2"
+        },
+        {
+          "old": "state-owner.tools02-round7-r7: an in-operator on the caller in mayControlScope",
+          "new": "the same in-operator on the copied caller; still killed by \"the zone uses only permitted syntax\"",
+          "kind": "re-anchor",
+          "ref": "anchor text only"
+        },
+        {
+          "old": "state-owner.tools02-round7-r12: a direct optional writerEpoch read of the takeover request",
+          "new": "a direct read of the host parameter `request` beside captureAttempt(given); still killed by the site inventory (a read of the frozen copy would be equivalent)",
+          "kind": "re-anchor",
+          "ref": "design 01 §8.4"
+        },
+        {
+          "old": "k12c1.adopt-base-i4/i5, k12.adopt-b12, state-owner.callback-inside-apply",
+          "new": "anchors moved to the current text (captureAttempt and captureRecovery read the copy; #accept takes the copied actor; state.ts's import line); mutations unchanged",
+          "kind": "re-anchor",
+          "ref": "anchor text only"
+        }
+      ]
+    },
+    "tests/fixtures/packet-tools/oracle-controls.json": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "test_count 390",
+          "new": "373 (the fault-oracle.test.ts changes above); every named control unchanged",
+          "kind": "fixture",
+          "ref": "design 01 §8.8"
+        }
+      ]
+    }
+  },
+  "manifests": {
+    "packages/kernel/tests/admission-cases.json": {
+      "RV-REVOKE-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-DENY-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-NARROW-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-WITHDRAW-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-CORRECT-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-APPROVE-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-CONSENT-DENY-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-CANCEL-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "DE-CLAIM-K": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-REVOKE-K-EFFECT": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "DE-CLAIM-K-EFFECT": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-REVOKE-K-PROXY-DESC": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "DE-CLAIM-K-PROXY-DESC": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "RV-REVOKE-K-PROXY-GET": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "DE-CLAIM-K-PROXY-GET": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
+      "CS-NS-approve-withdraw": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-withdraw-approve": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-approve-deny": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-withdraw-withdraw": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-withdraw-attempt": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-withdraw-cancel": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-approve-attempt": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-approve-cancel": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "ABL-B15": "changed: retired as equivalent; caught by MF-1e — design 01 §4, §8.4",
+      "ABL-B16": "changed: retired as equivalent; caught by MF-1b — design 01 §4, §8.4",
+      "PG-SHAPE.accounts-inherited": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
+      "PG-SHAPE.consent-inherited-getter": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
+      "PG-SHAPE.proxy-prototype": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
+      "PG-SHAPE.extra-key-invalid-kind": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
+      "PG-SHAPE.accounts-hole": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
+      "PG-SHAPE.accounts-accessor-element": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
+      "PG-SHAPE.revisions-proxy": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
+      "PG-SHAPE.kind-before-accounts-proxy": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11"
+    },
+    "packages/kernel/tests/sweep/fault-scenarios.ts": {
+      "outcome: refused by the entry copy, a caller accessor": "added: the entry copy's refusal exit of its control — design 01 §8.8",
+      "takeover: refused by the entry copy, a Proxy request": "added: the entry copy's refusal exit of its control — design 01 §8.8",
+      "recover: refused by the entry copy, a request accessor": "added: the entry copy's refusal exit of its control — design 01 §8.8",
+      "report: refused by the entry copy, an inherited member": "added: the entry copy's refusal exit of its control — design 01 §8.8"
+    }
+  },
+  "outside": [
+    {
+      "path": "docs/development/work/K2.2/review-b-02/controls.mjs:125-146",
+      "old": "power getters (namespace, cancelScopes, approveScopes) make a nested withdraw, attempt, cancel, revoke or approve",
+      "new": "each schedule is refused at entry with zero nested calls and nothing recorded (run at this candidate: all 12 answer malformed_value, inner 0; manifest rows 232, mismatched 0); the serial answers are the CS-NS rows",
+      "ref": "design 01 §4 CS-NS, §8.9"
+    },
+    {
+      "path": "docs/development/work/K2.2/review-b-01/controls.mjs:31-50",
+      "old": "a namespace getter makes the nested consent or withdrawal",
+      "new": "the getter never runs, so the script's own assert.ok(inner) at line 50 stops it; the entry refusal is what the CS-NS rows record. Historical evidence, not edited.",
+      "ref": "design 01 §4 CS-NS"
+    }
+  ]
+}

@@ -69,6 +69,7 @@ const EXAMPLE_SCENARIOS = [
   "outcome: fail",
   "outcome: exact replay",
   "outcome: refused, losing to an accepted cancellation (CX-6, indexed)",
+  "report: refused by the entry copy, an inherited member",
 ];
 
 interface Report {
@@ -78,14 +79,20 @@ interface Report {
   examples?: Record<string, { context: Context; byClass: Record<string, Attempt> }>;
 }
 
-/** The decision classes each example scenario reaches on clean code (the sweep's own record). */
+/**
+ * The decision classes each example scenario reaches on clean code (the sweep's own record).
+ *
+ * HOST-INPUT-01 (design 01 §8.2): the report is copied first, with no `try`, so a fault while it is read
+ * is thrown with the no-call state; the report scenarios no longer reach the contained `malformed_value`
+ * refusal, nor (without a diagnostic) a contained fault that left the uninjected decision.
+ */
 const EXAMPLE_CLASSES: Record<string, readonly string[]> = {
-  "report: enter a protocol hold": ["threw: no-call state", "refused: exactly one refusal recorded", "accepted after a contained fault: the declared alternate", "completed"],
-  "report: enter a protocol hold without a diagnostic": ["threw: no-call state", "refused: exactly one refusal recorded", "accepted after a contained fault: the uninjected decision", "completed"],
-  "report: enter a protocol hold beside a code hold": ["threw: no-call state", "refused: exactly one refusal recorded", "accepted after a contained fault: the declared alternate", "completed"],
-  "report: the same hold again (idempotent)": ["threw: no-call state", "refused: exactly one refusal recorded", "accepted after a contained fault: the uninjected decision", "completed"],
+  "report: enter a protocol hold": ["threw: no-call state", "accepted after a contained fault: the declared alternate", "completed"],
+  "report: enter a protocol hold without a diagnostic": ["threw: no-call state", "completed"],
+  "report: enter a protocol hold beside a code hold": ["threw: no-call state", "accepted after a contained fault: the declared alternate", "completed"],
+  "report: the same hold again (idempotent)": ["threw: no-call state", "accepted after a contained fault: the uninjected decision", "completed"],
   "report: refused, unknown Execution": ["threw: no-call state", "completed"],
-  "report: refused malformed report": ["threw: no-call state", "refused: exactly one refusal recorded", "completed"],
+  "report: refused malformed report": ["threw: no-call state", "completed"],
   "takeover: accepted, clearing a protocol hold": [
     "threw: no-call state",
     "refused: exactly one refusal recorded",
@@ -107,6 +114,7 @@ const EXAMPLE_CLASSES: Record<string, readonly string[]> = {
     "threw inside the declared losing-proposal apply window: refusal recorded, index entry not",
     "completed",
   ],
+  "report: refused by the entry copy, an inherited member": ["threw: no-call state", "completed"],
 };
 
 const child = (args: string[]): { status: number | null; failure: string | null; report: Report } => {
@@ -285,10 +293,12 @@ describe("every part of every permitted decision is compared", () => {
   });
 });
 
+// HOST-INPUT-01: the report scenarios no longer reach a recorded refusal under a fault (the copy throws), so
+// the example is the takeover's recorded refusal.
 describe("a recorded refusal is this Execution's next one", () => {
-  const context = (): Context => contextOf("report: enter a protocol hold");
+  const context = (): Context => contextOf("takeover: accepted, clearing a protocol hold");
   const replaced = (change: (refusal: Extract<Observation["returned"], { kind: "err" }>["refusal"]) => Extract<Observation["returned"], { kind: "err" }>["refusal"]): Attempt => {
-    const attempt = exampleOf("report: enter a protocol hold", "refused: exactly one refusal recorded");
+    const attempt = exampleOf("takeover: accepted, clearing a protocol hold", "refused: exactly one refusal recorded");
     const returned = attempt.observation.returned;
     assert.equal(returned.kind, "err");
     const refusal = change((returned as Extract<Observation["returned"], { kind: "err" }>).refusal);
@@ -486,7 +496,7 @@ describe("the exit inventory", () => {
 const K21_CLASSES: Record<string, readonly string[]> = {
   "K2.1 accept: continue with two Effects": ["refused without naming the Execution: nothing recorded", "threw: no-call state", "refused: exactly one refusal recorded", "threw inside the declared Outcome apply window: a permitted prefix", "completed"],
   "K2.1 attempt: admitted and handed off": [ // K2.2b: one contract check and no test admission (design B-01 §1.2); the post-check throw precedes the admission record
-    "the key could not be read: unknown_effect, nothing recorded",
+    // HOST-INPUT-01: the key is copied first with no `try`, so an unreadable key is thrown, not `unknown_effect`
     "threw before the contract check: the no-call state", "the contract check faulted before its call: contract_unavailable, nothing recorded",
     "the contract check's answer could not be read: contract_unavailable, nothing recorded",
     "threw after the contract check, before the admission was recorded",
@@ -600,7 +610,7 @@ describe("K2.1, design 02 § 1: no intent outside the replay insert, and no atte
 
 const K22B_ADMISSION = "K2.2b attempt: admitted under consent";
 const K22B_CLASSES: readonly string[] = [
-  "the key could not be read: unknown_effect, nothing recorded",
+  // HOST-INPUT-01: the key is copied first with no `try`, so an unreadable key is thrown, not `unknown_effect`
   "threw before the contract check: the no-call state", "the contract check faulted before its call: contract_unavailable, nothing recorded",
   "the contract check's answer could not be read: contract_unavailable, nothing recorded",
   "threw after the contract check, before the admission was recorded",
@@ -653,5 +663,59 @@ describe("K2.2b: the admission's position, row, receipt and adapter call are jud
     const before = k22bAttempt("threw after the contract check, before the admission was recorded");
     const calls = effectsOrEmpty(before.observation.state).calls;
     rejected(context, withEffectsPart(before, { calls: { ...calls, invoked: calls.invoked + 1 } }), "an adapter call with no row");
+  });
+});
+
+// -- HOST-INPUT-01 (design 01 §8.8, HI01-CHK-08): the entry copy's refusal is compared whole ----------------
+// Appended after every earlier registration. A scenario declared `copyRefused` expects the `malformed_value`
+// refusal with exactly the declared reason, position 0 and no Execution, and the no-call state, both from the
+// uninjected call and from any run that does not throw. Each altered part must be reported.
+
+describe("HOST-INPUT-01: a copy refusal is its declared refusal and the no-call state", () => {
+  const COPY = "report: refused by the entry copy, an inherited member";
+  const copyContext = (): Context => contextOf(COPY);
+  type Refusal = Extract<Observation["returned"], { kind: "err" }>["refusal"];
+  const withRefusal = (observation: Observation, change: (refusal: Refusal) => Refusal): Observation => {
+    assert.equal(observation.returned.kind, "err");
+    return { ...observation, returned: { kind: "err", refusal: change((observation.returned as { refusal: Refusal }).refusal) } };
+  };
+  /** A run that returned `observation` after a fault at the reference run's first operation. */
+  const injected = (context: Context, observation: Observation): Attempt => faultAt(context, context.labels[0]!, observation);
+  test("unaltered, the reference checks and a run returning it after a fault reclassifies as the copy refusal", () => {
+    const context = copyContext();
+    assert.deepEqual(checkContext(context, MODEL), []);
+    assert.deepEqual(context.reference.returned, { kind: "err", refusal: { classification: "malformed_value", reason: "host input report.writerEpoch is inherited; the Kernel accepts plain data only", position: 0, executionId: null } });
+    assert.deepEqual(context.reference.state, context.s0);
+    const verdict = judge(context, injected(context, context.reference));
+    assert.ok(verdict.ok && verdict.kind === "refused by the entry copy: nothing recorded", verdict.ok ? verdict.kind : verdict.violation);
+  });
+  const alterations: [string, (refusal: Refusal) => Refusal][] = [
+    ["another classification", (refusal) => ({ ...refusal, classification: "malformed_envelope" })],
+    ["another position", (refusal) => ({ ...refusal, position: 1 })],
+    ["another reason", (refusal) => ({ ...refusal, reason: `${refusal.reason} (altered)` })],
+    ["naming the Execution", (refusal) => ({ ...refusal, executionId: copyContext().executionId })],
+  ];
+  for (const [what, change] of alterations) {
+    test(`a copy refusal with ${what} is a violation, uninjected and after a fault`, () => {
+      const context = copyContext();
+      const altered = withRefusal(context.reference, change);
+      assert.notDeepEqual(checkContext({ ...context, reference: altered }, MODEL), [], `${what}, uninjected`);
+      rejected(context, injected(context, altered), `${what}, after a fault`);
+      rejected(context, { ...exampleOf(COPY, "completed"), observation: altered }, `${what}, without a fault`);
+    });
+  }
+  test("a copy refusal that records anything is a violation, uninjected and after a fault", () => {
+    const context = copyContext();
+    const refusal = (context.reference.returned as { refusal: Refusal }).refusal;
+    const recorded: Observation = { ...context.reference, state: { ...context.s0, nextRefusal: context.s0.nextRefusal + 1, view: { ...context.s0.view, refusals: [...context.s0.view.refusals, refusal] } } };
+    assert.notDeepEqual(checkContext({ ...context, reference: recorded }, MODEL), [], "recorded, uninjected");
+    rejected(context, injected(context, recorded), "recorded, after a fault");
+    const thrownRecorded: Observation = { returned: { kind: "threw", operation: 1 }, state: recorded.state };
+    rejected(context, injected(context, thrownRecorded), "threw with a recorded refusal");
+  });
+  test("a copy-refused scenario accepts no other refusal, even one the generic classes permit", () => {
+    const context = copyContext();
+    const unnamed: Observation = { returned: { kind: "err", refusal: context.unnamedRefusal }, state: context.s0 };
+    rejected(context, injected(context, unnamed), "the unknown-destination refusal");
   });
 });

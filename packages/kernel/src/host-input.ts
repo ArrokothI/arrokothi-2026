@@ -10,8 +10,8 @@
  * running a getter or a trap and without recording anything.
  *
  * The reader uses only load-time references: `Object.getOwnPropertyDescriptor`, `Object.getPrototypeOf`,
- * `util.types.isProxy`, `Array.isArray`, `Object.freeze`, `Object.create`, `Object.setPrototypeOf` (on
- * the markers it builds) and the descriptor readers and `appendOwn` of `own-array.ts`. `getPrototypeOf` of
+ * `util.types.isProxy`, `Array.isArray`, `Object.freeze`, the markers of `host-marker.ts` (built with
+ * `Object.create` and `Object.setPrototypeOf`) and the descriptor readers and `appendOwn` of `own-array.ts`. `getPrototypeOf` of
  * a non-Proxy object and a descriptor query of an ordinary object run no host code. The module holds no
  * mutable state.
  *
@@ -32,6 +32,7 @@ import type { Approver, ConsentRequest, EffectKey } from "./effect-dispatch.ts";
 import { RULE_MEMBERS } from "./admission.ts";
 import { scanScopes, type AuthenticatedCaller } from "./identity.ts";
 import type { ProtocolFailureReport, RecoveryRequest, TakeoverRequest } from "./outcome.ts";
+import { scalar } from "./host-marker.ts";
 import { appendOwn, descriptorValue, isDataDescriptor, readAt } from "./own-array.ts";
 import { BOUNDARY_LIMITS, type CanonicalValue, type ValueAcceptance } from "./value-types.ts";
 
@@ -40,8 +41,6 @@ const PrimordialGetPrototypeOf = Object.getPrototypeOf;
 const PrimordialArrayIsArray = Array.isArray;
 const PrimordialObjectFreeze = Object.freeze;
 const PrimordialReflectOwnKeys = Reflect.ownKeys;
-const PrimordialObjectCreate = Object.create;
-const PrimordialObjectSetPrototypeOf = Object.setPrototypeOf;
 /** The four load-time roots a member lookup stops at: what every literal, array, function and string inherits. */
 const PrimordialObjectPrototype = Object.prototype;
 const PrimordialFunctionPrototype = Function.prototype;
@@ -269,50 +268,8 @@ const lookup = (state: Reading, holder: object | null, key: string, holderPath: 
   }
 };
 
-/** What a scalar position held, as the consumers that describe it need it. */
-interface ScalarMarker {
-  readonly received: string;
-  readonly type: string;
-}
-
-/**
- * The prototype every marker has, and nothing else: frozen, null-prototype and never exported, so no value
- * a host builds can carry it. A marker is identified by it, which keeps this module free of mutable state.
- */
-const MARKER_PROTOTYPE: object = PrimordialObjectFreeze(PrimordialObjectCreate(null) as object);
-
-/**
- * A scalar position: a primitive as is; an object or a function becomes a frozen marker that owns what it
- * was (`a Proxy`, `array` or its `typeof`) and its `typeof`. No member of the value is read.
- */
-const scalar = (value: unknown): unknown => {
-  if (!isHolder(value)) return value;
-  const marker: ScalarMarker = PrimordialObjectSetPrototypeOf(
-    { received: isProxyValue(value) ? "a Proxy" : PrimordialArrayIsArray(value) ? "array" : typeof value, type: typeof value },
-    MARKER_PROTOTYPE,
-  );
-  return PrimordialObjectFreeze(marker);
-};
-
-/**
- * The marker `value` is, or `null`. Consumers also pass Runtime-owned values here (an Outcome's fields), so a
- * Proxy is answered `null` before its prototype is asked, and `Object.getPrototypeOf` of any other object
- * runs no code.
- */
-const markerOf = (value: unknown): ScalarMarker | null =>
-  isHolder(value) && !isProxyValue(value) && PrimordialGetPrototypeOf(value) === MARKER_PROTOTYPE ? (value as ScalarMarker) : null;
-
-/** How a consumer names a received non-text value: a marker's description, or `null` for any other value. */
-export const markedReceived = (value: unknown): string | null => {
-  const marker = markerOf(value);
-  return marker === null ? null : marker.received;
-};
-
-/** `typeof` the value a scalar position held, seeing through its marker. */
-export const receivedType = (value: unknown): string => {
-  const marker = markerOf(value);
-  return marker === null ? typeof value : marker.type;
-};
+// The scalar markers (`scalar`, `markedReceived`, `receivedType`) live in `host-marker.ts`, so the identity-text
+// helpers of `envelope.ts` can name a marker without depending on this module.
 
 /** A byte root: `undefined` stays `undefined`; anything else is copied once, never parsed here. */
 const bytesOf = (value: unknown): CopiedBytes | undefined => {

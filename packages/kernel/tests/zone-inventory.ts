@@ -51,8 +51,8 @@ export const ACCESS_INVENTORY: readonly InventoryEntry[] = [
   { file: "envelope.ts", kind: "optional", mode: "read", text: 'PrimordialGetOwnPropertyDescriptor(issue, "occurrences")?.value', count: 3, reason: "descriptor of a Kernel-built issue's own data field (or none): a data descriptor owns `value`" },
   { file: "envelope.ts", kind: "optional", mode: "read", text: 'PrimordialGetOwnPropertyDescriptor(issue, "root")?.value', count: 1, reason: "same: Kernel-built issue, data field" },
   { file: "envelope.ts", kind: "spread", mode: "read", text: "...issue", count: 1, reason: "a Kernel-built issue record" },
-  // host-input.ts (HOST-INPUT-01)
-  { file: "host-input.ts", kind: "assertion", mode: "introduce", text: "value as ScalarMarker", count: 1, reason: "markerOf: only a value the module's own WeakSet holds, which only scalar() adds, after freezing the marker it built" },
+  // host-input.ts and host-marker.ts (HOST-INPUT-01)
+  { file: "host-marker.ts", kind: "assertion", mode: "introduce", text: "value as ScalarMarker", count: 1, reason: "markerOf: only a non-Proxy object whose prototype is the module's frozen, unexported marker prototype, which only scalar() sets on the frozen marker it builds" },
   { file: "host-input.ts", kind: "envelope", mode: "escape", text: "return value;", count: 1, reason: "holderOf returns a non-Proxy holder only to lookup, which passes it to Object.getOwnPropertyDescriptor and Object.getPrototypeOf and to nothing else" },
   { file: "host-input.ts", kind: "envelope", mode: "escape", text: "typeof value === \"string\" ? value : \"\"", count: 1, reason: "targetOf: a positional Execution ID is kept only when it is a primitive string, which owns no host code; anything else becomes the empty string" },
   // identity.ts

@@ -16,6 +16,9 @@
  * `Hooks` lets the sweep suspend fault injection and exit coverage while it runs, so the swept
  * operations are the takeover's own, and each nested decision is itself a scenario of its own control.
  *
+ * HOST-INPUT-01 (design 01 §8.8) appends one scenario for each control's entry-copy refusal exit, declared
+ * `copyRefused` with its exact reason.
+ *
  * The module imports no Kernel code at load: `faultKit` receives the Kernel and the harness, so
  * `fault-child.ts` can import them only after it has wrapped the built-ins.
  */
@@ -96,6 +99,8 @@ export interface Hooks {
 }
 
 const refused = (classification: string): Expect => ({ refused: classification });
+/** HOST-INPUT-01 (design 01 §8.8): refused by the entry copy with exactly `reason`, recording nothing. */
+const copyRefused = (reason: string): Expect => ({ copyRefused: reason });
 
 export interface EffectModules {
   readonly effectMode: typeof EffectModeModule;
@@ -245,6 +250,8 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
   };
 
   const UNNAMED = "record === null → return err(this.#refusal(\"unknown_destination\"";
+  /** HOST-INPUT-01: the entry copy's refusal return, the same text in each swept control. */
+  const COPY_REFUSED = "!copied.ok → return err(this.#refusal(\"malformed_value\", copied.reason, null));";
   const NOT_THE_OPEN = "is not the unresolved exchange of Execution";
   const NO_OPEN = "has no unresolved Activation to";
   const ENDED = "there is no exchange to ${verb}";
@@ -375,6 +382,30 @@ export function faultKit(kernel: typeof KernelModule, harness: typeof HarnessMod
     { name: "K2.2b withdraw: a pending Effect", control: "withdrawEffect", expect: "accepted", answer: "withdrawn", exit: ["#withdrawEffect", "withdrawn"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: withdrawCall("p0") },
     { name: "K2.2b policy: a deny added", control: "addPolicyRule", expect: "accepted", answer: "changed", exit: ["#addPolicyRule", "changed"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: policyCall(DENY_REPORT) },
     { name: "K2.2b dispatch: a claim", control: "claimDispatch", expect: "accepted", answer: "claimed", exit: ["#claimDispatch", "claimed"], setup: proposeInSetup("p0"), effectMode: {}, probe: ["p0"], call: claimCall },
+
+    // -- HOST-INPUT-01 (design 01 §8.8): the entry copy's refusal exit of each swept control -----------
+    // Appended after every earlier scenario, which keep their places. Each host input is built before the
+    // call; the copy refuses its shape without running it and records nothing.
+    { name: "outcome: refused by the entry copy, a caller accessor", control: "submitOutcome", expect: copyRefused("host input caller.namespace is an accessor; the Kernel accepts plain data only"), exit: ["submitOutcome", COPY_REFUSED], setup: nothing, call: (env) => {
+      const who = { ...env.who };
+      Object.defineProperty(who, "namespace", { get: (): string => "fault", enumerable: true });
+      const envelope = outcome(env);
+      const presented = grant(env);
+      return () => env.kernel.submitOutcome(who, envelope, presented);
+    } },
+    { name: "takeover: refused by the entry copy, a Proxy request", control: "requestTakeover", expect: copyRefused("host input request is a Proxy; the Kernel accepts plain data only"), exit: ["requestTakeover", COPY_REFUSED], setup: nothing, call: (env) => {
+      const request = new Proxy({ activationId: env.open.activationId, writerEpoch: 1 }, {});
+      return () => env.kernel.requestTakeover(env.who, env.executionId, request);
+    } },
+    { name: "recover: refused by the entry copy, a request accessor", control: "recoverExecution", expect: copyRefused("host input request.activationId is an accessor; the Kernel accepts plain data only"), exit: ["recoverExecution", COPY_REFUSED], setup: nothing, call: (env) => {
+      const request = { available: MISSING_DEFINITION } as { activationId: string; available: typeof MISSING_DEFINITION };
+      Object.defineProperty(request, "activationId", { get: (): string => env.open.activationId, enumerable: true });
+      return () => env.kernel.recoverExecution(env.who, env.executionId, request);
+    } },
+    { name: "report: refused by the entry copy, an inherited member", control: "reportProtocolFailure", expect: copyRefused("host input report.writerEpoch is inherited; the Kernel accepts plain data only"), exit: ["reportProtocolFailure", COPY_REFUSED], setup: nothing, call: (env) => {
+      const report = Object.assign(Object.create({ writerEpoch: 1 }) as object, { activationId: env.open.activationId, diagnostic: "x" }) as never;
+      return () => env.kernel.reportProtocolFailure(env.who, env.executionId, report);
+    } },
   ];
 
   /**

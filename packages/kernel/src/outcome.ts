@@ -68,7 +68,8 @@ import {
   observeOwn,
   type LocatedIssue,
 } from "./envelope.ts";
-import { parseCopiedBytes, receivedType, type CopiedAttemptRequest, type CopiedBytes, type CopiedRecoveryRequest } from "./host-input.ts";
+import { parseCopiedBytes, type CopiedAttemptRequest, type CopiedBytes, type CopiedRecoveryRequest } from "./host-input.ts";
+import { receivedType } from "./host-marker.ts";
 import { packIdentity } from "./identity.ts";
 import { appendOwn, readAt } from "./own-array.ts";
 import { acceptCanonicalBytes, type BoundaryValue, type CanonicalValue } from "./values.ts";

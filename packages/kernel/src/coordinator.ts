@@ -120,7 +120,6 @@ import {
   copyTimerEntry,
   parseCopiedBytes,
   reachesScope,
-  receivedType,
   type CopiedApprover,
   type CopiedCaller,
   type CopiedConsentRequest,
@@ -131,6 +130,7 @@ import {
   type CopiedPolicyScope,
   type CopiedRuleKey,
 } from "./host-input.ts";
+import { receivedType } from "./host-marker.ts";
 import {
   ADAPTER_FAILURE_FALLBACK,
   attemptIdOf,

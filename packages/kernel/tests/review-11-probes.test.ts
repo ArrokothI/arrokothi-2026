@@ -9,6 +9,10 @@
  * review's three clean arms with its recorded results
  * (`docs/development/work/K1.2-correction-01/review-11/read-runtime-results.json`).
  *
+ * HOST-INPUT-01 (design 01 §4): the report's getter is now refused at entry before it runs (the refusal row
+ * in each case). The probe keeps its oracle with a plain report and the accessor installed immediately after
+ * it, while the inspection runs, which is the window the review measured.
+ *
  * K12C1-R11-COMMIT-01's fault probe (an exception immediately before the takeover's Activation is
  * built, then the next input's receipt position) needs the Kernel's load-time primordials replaced
  * before import, so it runs inside the fault sweep: `fault-sweep.test.ts`, scenario "review 11's seed".
@@ -34,10 +38,7 @@ describe("review 11: an inherited resultingEpoch installed during observation is
       const saved = Object.getOwnPropertyDescriptor(Object.prototype, "resultingEpoch");
       let answer: ReturnType<typeof kernel.inspect> | undefined;
       let error: string | undefined;
-      try {
-        accepted(
-          kernel.reportProtocolFailure(who, id, {
-            get activationId() {
+      const install = (): void => {
               Object.defineProperty(Object.prototype, "resultingEpoch", {
                 configurable: true,
                 get() {
@@ -50,12 +51,26 @@ describe("review 11: an inherited resultingEpoch installed during observation is
                   return 777;
                 },
               });
-              return open.activationId;
-            },
-            writerEpoch: 1,
-            diagnostic: "install ambient state",
-          }),
-        );
+      };
+      // The refusal row: the review's getter is refused before it can install anything.
+      const before = accepted(kernel.inspect(who, id));
+      let getterCalls = 0;
+      const refusal = kernel.reportProtocolFailure(who, id, {
+        get activationId() {
+          getterCalls++;
+          install();
+          return open.activationId;
+        },
+        writerEpoch: 1,
+        diagnostic: "install ambient state",
+      });
+      assert.deepEqual(refusal, { ok: false, error: { classification: "malformed_value", reason: "host input report.activationId is an accessor; the Kernel accepts plain data only", position: 0, executionId: null } });
+      assert.equal(getterCalls, 0);
+      assert.equal(Object.getOwnPropertyDescriptor(Object.prototype, "resultingEpoch"), saved, "nothing was installed");
+      assert.deepEqual(accepted(kernel.inspect(who, id)), before);
+      try {
+        accepted(kernel.reportProtocolFailure(who, id, { activationId: open.activationId, writerEpoch: 1, diagnostic: "install ambient state" }));
+        install();
         try {
           answer = kernel.inspect(who, id);
         } catch (thrown) {

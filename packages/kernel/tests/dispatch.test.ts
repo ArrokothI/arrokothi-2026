@@ -78,27 +78,26 @@ function assertPayloadProxyRefused(
 }
 
 /**
- * Input content whose own `payload` field is an accessor: its first read runs `effect`, and every read
- * answers `payload`.
+ * Input content with a plain `payload`, and the pollution `effect` that each converted case installs.
  *
- * K1.1-correction-03: where a converted case's side effect now comes from. Capture refuses a payload
- * Proxy before any trap, but request envelopes stay under the envelope rule, which allows an own
- * accessor (owner design check Q7). Creation observes this field inside the boundary call, before the
- * payload root is captured and serialized and before anything is committed.
+ * HOST-INPUT-01 (design 01 §4): this helper used to give the content an own `payload` accessor whose first
+ * read ran `effect` inside the boundary call. The entry copy now refuses that accessor before it runs (the
+ * refusal row is "HOST-INPUT-01: a payload getter is refused before it runs" in this file). The plain twin
+ * keeps each case's assertions: `effect` runs once when the case evaluates `content` as the call's argument,
+ * that is inside the case's `try` and immediately before entry, so the pollution is live across the whole
+ * call, and `reads()` counts that one installation.
  */
-function payloadGetterInput(kind: string, payload: unknown, effect: () => void): { content: { kind: string; payload: BoundaryValue }; reads: () => number } {
+function payloadGetterInput(kind: string, payload: unknown, effect: () => void): { readonly content: { kind: string; payload: BoundaryValue }; reads: () => number } {
   let reads = 0;
-  const content: Record<string, unknown> = { kind };
-  Object.defineProperty(content, "payload", {
-    get(): unknown {
+  const content = { kind, payload: payload as BoundaryValue };
+  return {
+    get content() {
       reads += 1;
       if (reads === 1) effect();
-      return payload;
+      return content;
     },
-    enumerable: true,
-    configurable: true,
-  });
-  return { content: content as unknown as { kind: string; payload: BoundaryValue }, reads: () => reads };
+    reads: () => reads,
+  };
 }
 
 const withInputs = (kernel: ExecutionCoordinator, executionId: string, keys: string[]): string[] =>
@@ -201,13 +200,15 @@ describe("K1.1-C4 what one dispatch intent pins", () => {
     );
   });
 
-  test("K11-R4-DISP-01 the batch bound is observed once: a 1,1,0 shifting getter selects the validated bound", () => {
+  test("K11-R4-DISP-01 the batch bound is observed once: a 1,1,0 shifting getter is refused before it runs; a plain bound selects its prefix", () => {
     const kernel = new ExecutionCoordinator({ driver: recordingDriver() });
     const created = started(kernel);
     withInputs(kernel, created.executionId, ["c1", "c2"]);
 
     // Caller-owned state: validates as 1, then shifts to 0 for selection. The old triple read
-    // (`isInteger`, `< 1`, `slice`) accepted the request and reserved an empty prefix.
+    // (`isInteger`, `< 1`, `slice`) accepted the request and reserved an empty prefix. HOST-INPUT-01: the
+    // entry copy refuses the getter before it runs, so the one observation is structural; the plain twin
+    // shows the copied bound is the one selected.
     let reads = 0;
     const shifting = {
       get bound(): number {
@@ -215,8 +216,10 @@ describe("K1.1-C4 what one dispatch intent pins", () => {
         return reads <= 2 ? 1 : 0;
       },
     };
-    const result = accepted(kernel.dispatch(author, created.executionId, shifting as never));
-    assert.equal(reads, 1, "one dispatch request has one observed batch bound");
+    const refusal = refused(kernel.dispatch(author, created.executionId, shifting as never));
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input options.bound is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(reads, 0, "the getter never ran");
+    const result = accepted(kernel.dispatch(author, created.executionId, { bound: 1 }));
     assert.deepEqual(result.batch, [created.initialEventId], "the exact value validated is the exact value used for selection");
     const view = accepted(kernel.inspect(author, created.executionId));
     assert.deepEqual(view.activation?.batch, [created.initialEventId]);
@@ -226,15 +229,12 @@ describe("K1.1-C4 what one dispatch intent pins", () => {
     const kernel = new ExecutionCoordinator({ driver: recordingDriver() });
     const created = started(kernel);
     const realIsInteger = Number.isInteger;
-    const shifting = {
-      get bound(): unknown {
-        (Number as unknown as Record<string, unknown>).isInteger = () => true;
-        return "2";
-      },
-    };
+    // HOST-INPUT-01: the pollution is installed immediately before entry with a plain bound; the getter that
+    // installed it is a refusal row.
     let result: ReturnType<typeof kernel.dispatch>;
     try {
-      result = kernel.dispatch(author, created.executionId, shifting as never);
+      (Number as unknown as Record<string, unknown>).isInteger = () => true;
+      result = kernel.dispatch(author, created.executionId, { bound: "2" } as never);
     } finally {
       (Number as unknown as Record<string, unknown>).isInteger = realIsInteger;
     }
@@ -594,7 +594,7 @@ describe("K1.1-C5 ordinary redelivery is the same exchange", () => {
     } finally {
       Object.keys = realKeys;
     }
-    assert.equal(input.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(input.reads(), 1, "the pollution was installed once, immediately before entry");
     assert.equal(replacedAcross, true, "the replacement was live across the creation call");
     // The bytes bound are the retained value's own: the caller's plain retry of `{a:1}` is the same
     // creation, which it could not be had creation bound `{}`.
@@ -659,7 +659,7 @@ describe("K1.1-C5 ordinary redelivery is the same exchange", () => {
     let created: { executionId: string; initialEventId: string };
     try {
       created = accepted(kernel.createExecution(author, createRequest({ creationKey: "state-freeze", initialInput: input.content })));
-      assert.equal(input.reads(), 1, "the payload field was observed once, inside the call");
+      assert.equal(input.reads(), 1, "the pollution was installed once, immediately before entry");
       assert.notEqual(Object.freeze, realFreeze, "the replacement was live across the boundary call");
       // The replacement stays live through the later dispatch below: the review witness requires
       // the Activation sealed *after* the pollution, not after a cleanup.
@@ -733,16 +733,12 @@ describe("K11-R6-STATE-02 batch reservation is own data, not an ambient write", 
     // observes `bound` exactly once (K11-R4-DISP-01), but this fixture must not leave a stacked,
     // partly-restorable accessor on `Array.prototype` when it is run against an implementation that
     // does not — which is exactly what an ablation of that earlier fix produces.
-    let installed: InheritedIndexTrap | undefined;
-    return {
-      get bound(): number {
-        if (installed === undefined) {
-          installed = trapInheritedIndices(indices);
-          onInstall(installed);
-        }
-        return bound;
-      },
-    } as DispatchOptions;
+    // HOST-INPUT-01 (design 01 §4): a `bound` getter is now refused before it runs (the refusal row is
+    // "HOST-INPUT-01: a bound getter is refused before it runs" below). The plain twin installs when the
+    // case evaluates this argument, inside its `try` and immediately before entry.
+    const installed = trapInheritedIndices(indices);
+    onInstall(installed);
+    return { bound } as DispatchOptions;
   };
 
   test("a bound getter that installs Array.prototype[\"0\"] still reserves the exact available prefix", () => {
@@ -862,17 +858,12 @@ describe("K11-R7-STATE-03 dispatch under inherited descriptor-field pollution", 
     onPollution: (pollution: DescriptorPollution) => void,
     reads: { count: number },
   ): DispatchOptions => {
-    let installed: DescriptorPollution | undefined;
-    return {
-      get bound(): number {
-        reads.count += 1;
-        if (installed === undefined) {
-          installed = install();
-          onPollution(installed);
-        }
-        return bound;
-      },
-    } as DispatchOptions;
+    // HOST-INPUT-01: installed when the case evaluates this argument, immediately before entry; `reads`
+    // counts that one installation. The getter form is a refusal row.
+    reads.count += 1;
+    const installed = install();
+    onPollution(installed);
+    return { bound } as DispatchOptions;
   };
 
   test("a bound getter that installs Object.prototype.get still reserves the exact prefix", () => {
@@ -1036,21 +1027,21 @@ describe("K11-R7-STATE-03 dispatch under inherited descriptor-field pollution", 
     let pollution: DescriptorPollution | undefined;
     let trap: InheritedIndexTrap | undefined;
     let installed = false;
-    const options = {
-      get bound(): number {
-        reads.count += 1;
-        if (!installed) {
-          installed = true;
-          pollution = polluteDescriptorFields({ get: 1, set: () => {} });
-          trap = trapInheritedIndices(["0", "1"]);
-        }
-        return 1;
-      },
-    } as DispatchOptions;
+    // HOST-INPUT-01: the pollution is installed immediately before entry with a plain bound; the getter
+    // form is a refusal row.
+    const install = (): DispatchOptions => {
+      reads.count += 1;
+      if (!installed) {
+        installed = true;
+        pollution = polluteDescriptorFields({ get: 1, set: () => {} });
+        trap = trapInheritedIndices(["0", "1"]);
+      }
+      return { bound: 1 } as DispatchOptions;
+    };
 
     let dispatched: { batch: readonly string[] };
     try {
-      dispatched = accepted(kernel.dispatch(author, created.executionId, options)) as { batch: readonly string[] };
+      dispatched = accepted(kernel.dispatch(author, created.executionId, install())) as { batch: readonly string[] };
       assert.equal(descriptorConversionIsHostile(), true, "descriptor conversion was hostile across the call");
       assert.equal(inheritedIndexIsLive(0), true, "the indexed trap was live across the call");
     } finally {
@@ -1629,10 +1620,49 @@ describe("K11-R16-ID-01 (R3) ambient prototype state cannot answer a missing bou
     assert.equal(Object.getOwnPropertyDescriptor(Array.prototype, "bound"), undefined, "chain handed back exactly");
   });
 
-  test("a bound carried only by inheritance reads as missing", () => {
+  test("a bound carried only by inheritance is refused as inherited (HOST-INPUT-01; was: reads as missing)", () => {
     const kernel = new ExecutionCoordinator({ driver: recordingDriver() });
     const created = started(kernel);
     const refusal = refused(kernel.dispatch(author, created.executionId, Object.create({ bound: 1 }) as DispatchOptions));
-    assert.equal(refusal.classification, "invalid_batch_bound");
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input options.bound is inherited; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(accepted(kernel.inspect(author, created.executionId)).state, "READY");
+  });
+
+  test("HOST-INPUT-01: a bound getter is refused before it runs, and records nothing", () => {
+    const kernel = new ExecutionCoordinator({ driver: recordingDriver() });
+    const created = started(kernel);
+    const before = accepted(kernel.inspect(author, created.executionId));
+    let reads = 0;
+    const options = {
+      get bound(): number {
+        reads += 1;
+        trapInheritedIndices(["0"]).restore();
+        return 1;
+      },
+    };
+    const refusal = refused(kernel.dispatch(author, created.executionId, options as DispatchOptions));
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input options.bound is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(reads, 0);
+    assert.deepEqual(accepted(kernel.inspect(author, created.executionId)), before);
+  });
+});
+
+describe("HOST-INPUT-01 (design 01 §4): the converted payload getters", () => {
+  test("HOST-INPUT-01: a payload getter is refused before it runs", () => {
+    const kernel = new ExecutionCoordinator({ driver: recordingDriver() });
+    let reads = 0;
+    const content: Record<string, unknown> = { kind: "k" };
+    Object.defineProperty(content, "payload", {
+      get(): unknown {
+        reads += 1;
+        throw new Error("the payload getter must not run");
+      },
+      enumerable: true,
+      configurable: true,
+    });
+    const refusal = refused(kernel.createExecution(author, createRequest({ initialInput: content as never })));
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input request.initialInput.payload is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(reads, 0);
+    assert.deepEqual(kernel.visibleExecutions(author), []);
   });
 });

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "test_count": 390,
+  "test_count": 373,
   "controls": {
     "returned": [
       "report: enter a protocol hold / completed / returned value"

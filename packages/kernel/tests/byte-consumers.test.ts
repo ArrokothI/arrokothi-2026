@@ -73,12 +73,21 @@ for (const field of ['definitionRevisions','runtimeContractRevisions','progressC
   });
 }
 
+// HOST-INPUT-01 (design 01 §4): the request getter is refused at entry before it runs (the refusal row); the
+// plain twin mutates every host buffer once the call returns, and the retained values keep the bytes copied at entry.
 test('B1-1 copy/validate each observed root before a later envelope getter mutates its buffer', () => {
   const s = setup();
   const authority = bytes('{"n":1}'), payload = bytes('{"n":2}');
   const request = s.request({ creationKey: 'getter', authorityContext: authority });
-  Object.defineProperty(request, 'initialInput', { get() { authority.fill(32); return { kind:'k', payload, get subscriptionClass() { payload.fill(32); return 'sub'; } }; } });
-  const created = s.kernel.createExecution(who,request);
+  let reads = 0;
+  Object.defineProperty(request, 'initialInput', { get() { reads++; authority.fill(32); return { kind:'k', payload, get subscriptionClass() { payload.fill(32); return 'sub'; } }; }, enumerable: true });
+  const refusal = s.kernel.createExecution(who,request);
+  assert.deepEqual(refusal, { ok: false, error: { classification: 'malformed_value', reason: 'host input request.initialInput is an accessor; the Kernel accepts plain data only', position: 0, executionId: null } });
+  assert.equal(reads, 0);
+  const plain = s.request({ creationKey: 'getter', authorityContext: authority, initialInput: { kind: 'k', payload, subscriptionClass: 'sub' } });
+  const created = s.kernel.createExecution(who,plain);
+  authority.fill(32);
+  payload.fill(32);
   assert.ok(created.ok);
   const result = s.kernel.inspect(who, created.value.executionId); assert.ok(result.ok);
   assert.deepEqual(result.value.authorityContext, { n:1 });

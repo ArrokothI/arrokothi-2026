@@ -205,15 +205,19 @@ describe("K13-4 the timer key (D01-CHK-05)", () => {
     assert.equal(fire(opened, listed).result, "expired", "a listed timer fires as its key");
   });
 
-  test("each key field is observed once, own fields only", () => {
+  // HOST-INPUT-01 (design 01 §4): an accessor key is refused at entry as `malformed timer key` with no read
+  // (was: each field observed once); an inherited key answers the same. A plain key's members are copied once.
+  test("an accessor or inherited key field answers malformed timer key without a read", () => {
     const opened = waiting();
+    const before = view(opened);
     const reads: string[] = [];
     const key = {} as Record<string, unknown>;
     for (const [name, value] of [["executionId", opened.executionId], ["kind", "wait_deadline"], ["generation", 1], ["deadline", 0]] as const) {
       Object.defineProperty(key, name, { get() { reads.push(name); return value; }, enumerable: true });
     }
-    fire(opened, key);
-    assert.deepEqual(reads, ["executionId", "kind", "generation"]);
+    assert.deepEqual(fire(opened, key), { result: "unknown", reason: "malformed timer key", timeoutEventId: null });
+    assert.deepEqual(reads, []);
+    assert.deepEqual(view(opened), before);
     const inherited = Object.create({ executionId: opened.executionId, kind: "wait_deadline", generation: 1 }) as object;
     assert.deepEqual(fire(opened, inherited), { result: "unknown", reason: "malformed timer key", timeoutEventId: null });
   });
