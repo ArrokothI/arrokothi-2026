@@ -253489,8 +253489,8 @@
       },
       "input_anchors": [
         {
-          "anchor": "const scopes = new Proxy(values, { get(target, key, receiver) {",
-          "sha256": "45c11f7de80bab942f60fb0a9774562048ad25d9a464196326a7823ae46fa44f",
+          "anchor": "const scopes = new Proxy(values, { get(target, key, receiver) {\n      if (typeof key === \"string\" && /^(0|[1-9][0-9]*)$/.test(key)) reads.push(key);\n      return Reflect.get(target, key, receiver);\n    } });",
+          "sha256": "ed391b0a54aedfad711b5f4af0c7ec3ce034af6461456ecec3a74afa71be495d",
           "computed": true
         }
       ],
