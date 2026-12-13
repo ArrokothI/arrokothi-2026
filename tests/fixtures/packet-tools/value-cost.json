@@ -1520,7 +1520,7 @@
       "id": "value-cost.c1.dispatch",
       "category": "value-cost",
       "assertion": "value-cost.c1.dispatch.converted-tests",
-      "source": "K1.1-correction-03 design check C1: the 2 converted Proxy-instrument tests of packages/kernel/tests/dispatch.test.ts still kill the mutants their originals killed at B",
+      "source": "K1.1-correction-03 design check C1: the 2 converted Proxy-instrument tests of packages/kernel/tests/dispatch.test.ts still kill the mutants their originals killed at B. HOST-INPUT-01 owner choice 04 (docs/development/work/HOST-INPUT-01/owner-choice-04.md): RC-ELEMENT-READ leaves this case; the plain twins install their intrinsic replacement before entry, so the facade precondition that killed it is never credited, and the six other C1 cases still kill it.",
       "input": {
         "file": "packages/kernel/tests/dispatch.test.ts",
         "pattern": "^(?:K11-R2-VAL-02 Activation, redelivery and inspection carry exactly the value whose bytes were bound|K11-R5-STATE-01 an Object\\.freeze replacement installed in the creation call cannot leave the Activation mutable)$"
@@ -1558,23 +1558,6 @@
           "after": "    inputId: { ...(entry.inputId as InputId) },\n    kind: entry.kind,\n    payload: PrimordialObjectFreeze({ ...((entry.payload as CanonicalValue).value as object) }) as BoundaryValue,",
           "operator": "c1-ablation",
           "name": "C-VIEW-PAYLOAD-COPY (C1: killed by the dispatch converted tests at B and at C)"
-        },
-        {
-          "id": "mutation-67598e7b97e00c3a134210920e8f76e007ff9bfc6082c87d86b7906b2a66719c",
-          "edits": [
-            {
-              "path": "packages/sdk/src/internal/value-capture.ts",
-              "before": "  return { descriptor, read: (container as Record<string, unknown>)[key] };",
-              "after": "  return { descriptor, read: undefined };"
-            },
-            {
-              "path": "packages/sdk/src/internal/value-capture.ts",
-              "before": "  return { read: (container as Record<string, unknown>)[key] };",
-              "after": "  return { read: undefined };"
-            }
-          ],
-          "operator": "c1-ablation",
-          "name": "RC-ELEMENT-READ (C1: killed by the dispatch converted tests at B and at C)"
         }
       ]
     },

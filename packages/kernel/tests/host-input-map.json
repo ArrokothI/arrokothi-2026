@@ -732,6 +732,12 @@
           "new": "the same insertions at the current text: submitOutcome checks visibility for the copied `actor`; captureRecovery reads `available.runtimeContractRevisions` from the copy. IDs are the recomputed content keys",
           "kind": "re-anchor",
           "ref": "anchor text only"
+        },
+        {
+          "old": "value-cost.c1.dispatch: RC-ELEMENT-READ killed by the two converted tests through the facade's precondition assert.fail",
+          "new": "dropped from this case: the plain twins install their Object.keys/Object.freeze replacement before entry, so that assert.fail runs under replaced intrinsics, which the witness never credits; six other C1 cases still kill it",
+          "kind": "retired",
+          "ref": "owner choice 04 decision 1"
         }
       ]
     },
@@ -753,7 +759,7 @@
           "old": "creation hop: an own `payload` getter installs the lexical JSON shadow during the creation call",
           "new": "the hop installs the shadow after the core loads and before creation, over an own data payload: the entry copy refuses the getter without calling it, and no host code runs after the copy. Both recorded observations are unchanged; same line count",
           "kind": "probe",
-          "ref": "owner choice 02 decision 4"
+          "ref": "owner choice 04 decision 2"
         }
       ]
     },

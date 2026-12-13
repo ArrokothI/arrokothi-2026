@@ -150,6 +150,10 @@
     {
       "revision": "13afae0916555774e7283e8890b621b8a6cc1204",
       "path": "docs/development/work/HOST-INPUT-01/owner-choice-03"
+    },
+    {
+      "revision": "fce427d58dfcf8c254bf41cc4afe147e55f468ce",
+      "path": "docs/development/work/HOST-INPUT-01/owner-choice-04.md"
     }
   ],
   "whitespace_exceptions": [
@@ -801,7 +805,7 @@
   ],
   "limits": [
     "HOST-INPUT-01 (copy every host input once at entry), round 1: design 01 as amended at 68e4593d71d9b66200f6386d3ea9735eca92c291 for owner choice 01 (option (c): ill-typed caller and approver values are refused) and design check 01's ten findings (owner choice 02). Every public entry of ExecutionCoordinator (13) and the Effect-mode facade (9) copies each host parameter first through packages/kernel/src/host-input.ts and refuses a value that is not plain data in the entry's existing channel; private code reads only the branded frozen copies. The package entry's members and types are unchanged apart from these refusals; no Driver or port contract changes. No K2.3 settlement.",
-    "Preserved at B: the sealed K0 suites and fixture, packages/sdk, packages/core, scripts, examples, tests/archive, tsconfig.json, every other packet's records, release 01 and brief 01; design check 01 and owner choices 01-02 are preserved at f662187251528b944d83465a19fa4dcc144a79ac, the amended design 01 at 68e4593d71d9b66200f6386d3ea9735eca92c291, and owner choice 03 with its member list at 13afae0916555774e7283e8890b621b8a6cc1204. The packet-tool fixtures and tests/tooling change only as packages/kernel/tests/host-input-map.json lists.",
+    "Preserved at B: the sealed K0 suites and fixture, packages/sdk, packages/core, scripts, examples, tests/archive, tsconfig.json, every other packet's records, release 01 and brief 01; design check 01 and owner choices 01-02 are preserved at f662187251528b944d83465a19fa4dcc144a79ac, the amended design 01 at 68e4593d71d9b66200f6386d3ea9735eca92c291, owner choice 03 with its member list at 13afae0916555774e7283e8890b621b8a6cc1204, and owner choice 04 at fce427d58dfcf8c254bf41cc4afe147e55f468ce. The packet-tool fixtures and tests/tooling change only as packages/kernel/tests/host-input-map.json lists.",
     "The old-to-new map packages/kernel/tests/host-input-map.json is checked against the diff from B by docs/development/work/HOST-INPUT-01/host-input-map.test.ts (paths, statuses and changed manifest rows, both directions). The static entry rules R1-R5 are bounded syntactic guards over the declared entries and copied types (017 L-11). The no-host-code guarantee covers ordinary objects and Proxies util.types.isProxy detects (017 L-60); the caller handle (L-59) and callbacks and ports that run host code mid-operation (L-61) are deferred; L-09 records the Outcome envelope and the wrapper, which keep the envelope rule."
   ]
 }
