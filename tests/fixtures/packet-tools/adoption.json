@@ -30390,6 +30390,10 @@
           {
             "kind": "counterexample",
             "id": "witness.tools02.artifact-9252c2392294fb63ec0df4ed.V-ENV"
+          },
+          {
+            "kind": "target",
+            "id": "target.recovery-ambient.327.7.b2dae76319e5"
           }
         ],
         "context": [
@@ -31281,8 +31285,8 @@
       "closure": {
         "links": [
           {
-            "kind": "counterexample",
-            "id": "witness.tools02.artifact-1a82f8f5670f7437573c1084.V-ENV"
+            "kind": "target",
+            "id": "target.review-11-probes.24.5.658b03273f8c"
           }
         ],
         "context": [
@@ -243382,19 +243386,6 @@
       "required_result": "Held for BINDING-01 under V-ENV: Was not_held for re-prototyped-built-in (Inherited members read by coordinator or host-member code (DEC-8 own-member reads), not value capture or its serializer window). The CONT-05 V-ENV recipe now also matches an intrinsic member write in the registration or a helper it calls; not reviewed per test against V-ENV, so held conservatively; invalidation-03 holds V-ENV for BINDING-01. Test: an inherited descriptor getter runs zero times inside the hardened operation"
     },
     {
-      "id": "witness.dispatch.955.3.5a8d958ffdab",
-      "kind": "unread_witness",
-      "claim": "V-ENV",
-      "origins": [
-        "artifact-73555fe668cc180905b1e49a",
-        "artifact-dbf5c4bd47aafe731d44ac00"
-      ],
-      "members": [
-        "packages/kernel/tests/dispatch.test.ts:955:3@5a8d958ffdab"
-      ],
-      "required_result": "Held for BINDING-01 under V-ENV: Was not_held for re-prototyped-built-in (Inherited members read by coordinator or host-member code (DEC-8 own-member reads), not value capture or its serializer window). The CONT-05 V-ENV recipe now also matches an intrinsic member write in the registration or a helper it calls; not reviewed per test against V-ENV, so held conservatively; invalidation-03 holds V-ENV for BINDING-01. Test: descriptor pollution and an inherited indexed trap together still commit the exact batch"
-    },
-    {
       "id": "witness.dispatch.1001.3.5a8d958ffdab",
       "kind": "unread_witness",
       "claim": "V-ENV",
@@ -243647,18 +243638,6 @@
       "members": [
         "packages/kernel/tests/dispatch.test.ts:1363:3@5a8d958ffdab"
       ]
-    },
-    {
-      "id": "witness.dispatch.178.3.5a8d958ffdab",
-      "kind": "unread_witness",
-      "claim": "V-ENV",
-      "origins": [
-        "artifact-73555fe668cc180905b1e49a"
-      ],
-      "members": [
-        "packages/kernel/tests/dispatch.test.ts:178:3@5a8d958ffdab"
-      ],
-      "required_result": "Held for BINDING-01 under V-ENV: Held by owner choice 08 rule 1: the V-ENV detector finds assignment in its run set; per-test classification is BINDING-01's. Test: K11-R4-DISP-01 validation uses the primordial integer test even if the observation pollutes it"
     },
     {
       "id": "witness.dispatch.612.3.5a8d958ffdab",
@@ -244434,18 +244413,6 @@
         "packages/kernel/tests/dispatch.test.ts:445:3@5a8d958ffdab"
       ],
       "required_result": "Held for BINDING-01 under V-ENV: Held by owner choice 08 rule 1: the V-ENV detector finds intrinsic in its run set. Earlier reading, kept as a note for BINDING-01: An own data member named __proto__ on a plain JSON object; no exotic object, Proxy or serializer-environment vector. Test: K11-R1-VAL-01 Activation construction and redelivery carry the sealed structural value"
-    },
-    {
-      "id": "witness.dispatch.1527.3.5a8d958ffdab",
-      "kind": "unread_witness",
-      "claim": "V-ENV",
-      "origins": [
-        "artifact-73555fe668cc180905b1e49a"
-      ],
-      "members": [
-        "packages/kernel/tests/dispatch.test.ts:1527:3@5a8d958ffdab"
-      ],
-      "required_result": "Held for BINDING-01 under V-ENV: Held by owner choice 08 rule 1: the V-ENV detector finds intrinsic in its run set. Earlier reading, kept as a note for BINDING-01: Inherited members read by coordinator or host-member code (DEC-8 own-member reads), not value capture or its serializer window. Test: a bound carried only by inheritance reads as missing"
     },
     {
       "id": "witness.nondisclosure.180.3.4976648bb62a",
@@ -250154,8 +250121,7 @@
         "packages/kernel/tests/recovery-ambient.test.ts:264:3@b2dae76319e5",
         "packages/kernel/tests/recovery-ambient.test.ts:271:5@b2dae76319e5",
         "packages/kernel/tests/recovery-ambient.test.ts:286:3@b2dae76319e5",
-        "packages/kernel/tests/recovery-ambient.test.ts:293:3@b2dae76319e5",
-        "packages/kernel/tests/recovery-ambient.test.ts:327:7@b2dae76319e5"
+        "packages/kernel/tests/recovery-ambient.test.ts:293:3@b2dae76319e5"
       ],
       "required_result": "TOOLS-02 P1-R: the members of this origin registered unread under the released V-ENV claim; they earn no executable credit until a per-entry reading (design 03 section 1)."
     },
@@ -250221,18 +250187,6 @@
         "packages/kernel/tests/recovery.test.ts:44:3@1da587bddbab",
         "packages/kernel/tests/recovery.test.ts:83:3@1da587bddbab",
         "packages/kernel/tests/recovery.test.ts:97:3@1da587bddbab"
-      ],
-      "required_result": "TOOLS-02 P1-R: the members of this origin registered unread under the released V-ENV claim; they earn no executable credit until a per-entry reading (design 03 section 1)."
-    },
-    {
-      "id": "witness.tools02.artifact-1a82f8f5670f7437573c1084.V-ENV",
-      "kind": "unread_witness",
-      "claim": "V-ENV",
-      "origins": [
-        "artifact-1a82f8f5670f7437573c1084"
-      ],
-      "members": [
-        "packages/kernel/tests/review-11-probes.test.ts:24:5@658b03273f8c"
       ],
       "required_result": "TOOLS-02 P1-R: the members of this origin registered unread under the released V-ENV claim; they earn no executable credit until a per-entry reading (design 03 section 1)."
     },
@@ -250400,6 +250354,28 @@
       "required_result": "the decoders are not vacuous: every governed cell of the real inventory is read.",
       "members": [
         "tests/conformance/architecture/kernel-landing-zone.test.ts:3304:5@deedd7950724"
+      ]
+    },
+    {
+      "id": "cx.recovery-ambient.327.7.b2dae76319e5",
+      "kind": "behavior",
+      "origins": [
+        "artifact-9252c2392294fb63ec0df4ed"
+      ],
+      "required_result": "For each recovery transition, counting accessors installed on Object.prototype for every record field name, during observation or left behind as residue, are never read by the Kernel, and the transition retains its intended records (K12C1-R9-HISTORY-01).",
+      "members": [
+        "packages/kernel/tests/recovery-ambient.test.ts:327:7@b2dae76319e5"
+      ]
+    },
+    {
+      "id": "cx.review-11-probes.24.5.658b03273f8c",
+      "kind": "behavior",
+      "origins": [
+        "artifact-1a82f8f5670f7437573c1084"
+      ],
+      "required_result": "An inherited resultingEpoch accessor installed on Object.prototype while the Execution is observed is never read by inspection: no read, no exception, no nested decision, and the view is review 11's clean result.",
+      "members": [
+        "packages/kernel/tests/review-11-probes.test.ts:24:5@658b03273f8c"
       ]
     }
   ],
@@ -254540,6 +254516,104 @@
       },
       "discrimination": {
         "reading": "The test fails unless `assert.deepEqual(parsed.unreadable, []);`; `assert.deepEqual( [...(dependency.rows.get(\"host-sdk\")?.reaches ?? [])], [\"@arrokothi/core\", \"@arrokothi/core/ports\", \"@...` holds. The input is the real inventory document read through both decoders. The pinned test expected the six-file host-sdk row; K1.4 added the Kernel and legacy-bridge reaches."
+      }
+    },
+    {
+      "id": "target.recovery-ambient.327.7.b2dae76319e5",
+      "counterexample": "cx.recovery-ambient.327.7.b2dae76319e5",
+      "member": "packages/kernel/tests/recovery-ambient.test.ts:327:7@b2dae76319e5",
+      "command": "repository-tests",
+      "file": "packages/kernel/tests/recovery-ambient.test.ts",
+      "test_path": [
+        "K12C1-R9-HISTORY-01 no record field name is answered by Object.prototype",
+        "protocol-enter: counting inherited accessors left behind as residue"
+      ],
+      "declaration": {
+        "line": 340,
+        "column": 7
+      },
+      "input_anchors": [
+        {
+          "anchor": "const row = drive(transition, `every-field/${timing}`, {",
+          "sha256": "de57b46065b909fe7f6f3cee72bf158b045acf74780a5294210887b897c8bd86",
+          "computed": true
+        }
+      ],
+      "assertion_anchors": [
+        {
+          "anchor": "assert.equal(reads, 0, \"no Kernel read reached any inherited record field\");",
+          "sha256": "1acf4cbd840ccdc0a6b8efe680733d9fe461efde2c95d94e7ae83a0ac0c23b0d"
+        },
+        {
+          "anchor": "assert.ok(installed, \"the pollution was really installed\");",
+          "sha256": "ab31a7f529cc59e8c1fd7085ec25a3cf1715263f33f84db657808600b0ced107"
+        },
+        {
+          "anchor": "assertIntended(transition, row);",
+          "sha256": "6ec490a8c0b693ab190df6dae944ac05f9f7f963963bcff9e8daa596875d1483"
+        }
+      ],
+      "relation": {
+        "kind": "authorized_replacement",
+        "decision": "docs/development/work/HOST-INPUT-01/owner-choice-02.md"
+      },
+      "discrimination": {
+        "reading": "HOST-INPUT-01 (design 01 \u00a74, owner choice 02): the member's leaf, converted. Counting accessors for every record field name are installed on Object.prototype as residue before the call and removed after it; no Kernel read reaches any of them, and the transition retains its intended records (K12C1-R9-HISTORY-01's oracle, unchanged). In the converted arm a request getter that would install during observation is refused at entry before it runs, with nothing recorded."
+      }
+    },
+    {
+      "id": "target.review-11-probes.24.5.658b03273f8c",
+      "counterexample": "cx.review-11-probes.24.5.658b03273f8c",
+      "member": "packages/kernel/tests/review-11-probes.test.ts:24:5@658b03273f8c",
+      "command": "repository-tests",
+      "file": "packages/kernel/tests/review-11-probes.test.ts",
+      "test_path": [
+        "review 11: an inherited resultingEpoch installed during observation is never read by inspection",
+        "count: no read, no exception, no nested decision; the view is review 11's clean result"
+      ],
+      "declaration": {
+        "line": 28,
+        "column": 5
+      },
+      "input_anchors": [
+        {
+          "anchor": "accepted(kernel.reportProtocolFailure(who, id, { activationId: open.activationId, writerEpoch: 1, diagnostic: \"install ambient state\" }));",
+          "sha256": "739328d57c233697c10808fb3a6fc2cf117625fc357ed07b6df7df4d75145421",
+          "computed": true
+        }
+      ],
+      "assertion_anchors": [
+        {
+          "anchor": "assert.equal(getterCalls, 0);",
+          "sha256": "bcd49d80acb8302600960958ecdeac6bd8e874e0ff56463c5b69b86ab385ae83"
+        },
+        {
+          "anchor": "assert.equal(reads, 0, \"the inherited accessor never ran\");",
+          "sha256": "c7018962ead6a47d72e0635bf51490ba13a0bd0ea0b0cec699e7798afd7e5067"
+        },
+        {
+          "anchor": "assert.equal(error, undefined);",
+          "sha256": "c2b4f214e01b7aea33d7d9473ca108c9da8e065237789ff54bd366a8ecf03229"
+        },
+        {
+          "anchor": "assert.equal(nested, undefined);",
+          "sha256": "0e97f8a38da0822495a85e4b870236a30355689518966eab6ee2974d2585f58a"
+        },
+        {
+          "anchor": "assert.equal(after.state, \"RUNNING\");",
+          "sha256": "f4910c07e684462b5f1f407afc0402f8b78104d0baa200db1b0f2edc4199348d"
+        },
+        {
+          "anchor": "assert.deepEqual(answer?.ok === true ? answer.value : undefined, after, \"inspection returned the retained state unchanged\");",
+          "sha256": "1040f80a573985eabcd75adf0b2488fade50adbc7ed9469510d730131d37cde7"
+        }
+      ],
+      "relation": {
+        "kind": "authorized_replacement",
+        "decision": "docs/development/work/HOST-INPUT-01/owner-choice-02.md"
+      },
+      "discrimination": {
+        "reading": "HOST-INPUT-01 (design 01 \u00a74, owner choice 02): the member's leaf, converted. The review's report getter is refused at entry before it runs, so it installs nothing and the view is unchanged. A plain report follows, then the inherited resultingEpoch accessor is installed before inspection, the window review 11 measured: the accessor never runs, inspection neither throws nor makes a nested decision, and the view is review 11's clean result (RUNNING, revision 0, two receipts, one entered record)."
       }
     }
   ],
@@ -269715,10 +269789,13 @@
             "V-ENV",
             "re-prototyped-built-in"
           ],
-          "classification": "unread",
+          "classification": "not_held",
           "claim": "V-ENV",
-          "reason": "Was not_held for re-prototyped-built-in (Inherited members read by coordinator or host-member code (DEC-8 own-member reads), not value capture or its serializer window). The CONT-05 V-ENV recipe now also matches an intrinsic member write in the registration or a helper it calls; not reviewed per test against V-ENV, so held conservatively; invalidation-03 holds V-ENV for BINDING-01.",
-          "decision": "docs/development/work/BINDING-01/hold-release-01.md"
+          "reason": "HOST-INPUT-01 per-entry reading of a converted leaf of a complete origin that a member target names (owner choice 02, owner's answer of 2026-12-13; design 01 \u00a78.9).",
+          "reading": {
+            "facts": "Detector sites: binding-facade.ts load-time captures of intrinsics (Object.getOwnPropertyDescriptor, Reflect.ownKeys/get/apply, Array.isArray, Object.create, Object.getPrototypeOf/setPrototypeOf/defineProperty, Object.prototype.hasOwnProperty, WeakSet and TextEncoder methods) and their uses in its eager copy (design 01 \u00a78.6), and 1 in harness.ts (an Error construction); and 8 in recovery-ambient.test.ts: the leaf's own install, read and restore of counting accessors on Object.prototype for every record field name (341-357), and the file's helpers (an accessor on a fresh request object, 190; frozen-record and own-key checks, 243-244). The leaf runs in one realm and deliberately installs those intrinsic members around the Kernel call, from test code and never from Kernel code: its subject is ambient prototype state. It asserts a core decision: no Kernel read reaches any inherited record field, and each transition retains its intended records; a request getter that would install during observation is refused at entry before it runs (HOST-INPUT-01). That decision falls under the released V-ENV core claim (BINDING-01 hold release 01) and does not rest on the SDK wrapper (017 L-01).",
+            "claim": "V-ENV"
+          }
         },
         {
           "key": "packages/kernel/tests/recovery-evidence.test.ts:190:3",
@@ -270208,10 +270285,13 @@
             "V-ENV",
             "re-prototyped-built-in"
           ],
-          "classification": "unread",
+          "classification": "not_held",
           "claim": "V-ENV",
-          "reason": "Matched only by the CONT-05 V-ENV recipe: the registration or a helper it calls writes a member of a built-in intrinsic while it runs. Not reviewed per test, so held conservatively; invalidation-03 holds V-ENV for BINDING-01.",
-          "decision": "docs/development/work/BINDING-01/hold-release-01.md"
+          "reason": "HOST-INPUT-01 per-entry reading of a converted leaf of a complete origin that a member target names (owner choice 02, owner's answer of 2026-12-13; design 01 \u00a78.9).",
+          "reading": {
+            "facts": "Detector sites: binding-facade.ts load-time captures of intrinsics (Object.getOwnPropertyDescriptor, Reflect.ownKeys/get/apply, Array.isArray, Object.create, Object.getPrototypeOf/setPrototypeOf/defineProperty, Object.prototype.hasOwnProperty, WeakSet and TextEncoder methods) and their uses in its eager copy (design 01 \u00a78.6), and 1 in harness.ts (an Error construction); and 7 in review-11-probes.test.ts: the leaf's own save, install and restore of a counting resultingEpoch accessor on Object.prototype (38-48, 69, 80-81). The leaf runs in one realm and deliberately installs that intrinsic member between a plain report and inspection, from test code and never from Kernel code: its subject is ambient prototype state. It asserts a core decision: the review's report getter is refused at entry before it runs (HOST-INPUT-01), and inspection never reads the inherited accessor, throws or makes a nested decision. That decision falls under the released V-ENV core claim (BINDING-01 hold release 01) and does not rest on the SDK wrapper (017 L-01).",
+            "claim": "V-ENV"
+          }
         },
         {
           "key": "packages/kernel/tests/submission-authority.test.ts:132:3",

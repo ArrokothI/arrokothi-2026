@@ -299,9 +299,20 @@
       "status": "M",
       "entries": [
         {
-          "old": "the maintained subset: 37 scenarios (12 report, 17 takeover, 8 early refusals); the complete sweep named as 66 scenarios",
-          "new": "39: the subset's report: and takeover: prefixes now also select the two entry-copy refusal scenarios (13 report, 18 takeover, 8 early refusals); the complete sweep is 104 scenarios (the comment said 66; the base had 100); every other assertion unchanged",
-          "kind": "count",
+          "old": "the maintained subset's selection (report: and takeover: prefixes) and the comment naming the complete sweep as 66 scenarios",
+          "new": "the subset adds an exclusion part, \"!refused by the entry copy\", so the four entry-copy refusal scenarios run only in the complete sweep (104 scenarios; the comment said 66, the base had 100); the pinned test, its 37 count and every assertion are unchanged",
+          "kind": "selection",
+          "ref": "design 01 §8.8; owner's answer of 2026-12-13"
+        }
+      ]
+    },
+    "packages/kernel/tests/sweep/fault-child.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "--scenarios parts select by substring, or by exact name with =",
+          "new": "adds ! parts, which exclude every scenario whose name contains them; with no --scenarios every scenario still runs",
+          "kind": "selection",
           "ref": "design 01 §8.8"
         }
       ]
@@ -638,6 +649,18 @@
           "new": "the recomputed content keys",
           "kind": "pointer",
           "ref": "mutations.json"
+        },
+        {
+          "old": "holds register entries keyed by leaf location; preserved table derived at B",
+          "new": "recomputed at C: entries follow their tests, 16 new or converted leaves unread under V-ENV, 7 dropped, 4 per-entry readings; preserved table regenerated (22 members whose spans changed move from unread to refused)",
+          "kind": "census",
+          "ref": "design 01 §8.9"
+        },
+        {
+          "old": "unread witnesses: three single-member dispatch witnesses, review 11's TOOLS-02 witness, and recovery-ambient's TOOLS-02 witness (six members)",
+          "new": "the three dispatch witnesses and review 11's are removed and recovery-ambient's keeps five members, since their converted leaves are refused members now; two member targets (authorized_replacement) with per-entry readings close the two complete origins",
+          "kind": "target",
+          "ref": "design 01 §4; owner's answer of 2026-12-13"
         }
       ]
     },
