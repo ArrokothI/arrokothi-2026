@@ -22,7 +22,7 @@
   - This session wrote design 01 and its amendment. It is not the design checker or the reviewer.
 - **Branch:** `claude/host-input-01`. Base B `a710f9c7b8f61ed6b4af31a639f1cdadc0460f78`; the branch starts
   from owner choice 02 at `f662187251528b944d83465a19fa4dcc144a79ac`. Payload C is
-  `13afae0916555774e7283e8890b621b8a6cc1204`, built from these commits:
+  `a80e11e07d3104df63967dba79a6bdb71dd8a70f`, built from these commits:
   1. `68e4593d`: the design amendment, before any code (order of work 1).
   2. `0a970cc8`: the expected observations, before their runners (order of work 2).
   3. `e26a292f`: `host-input.ts`, the branded copy types, the wiring and the HI-5 guards.
@@ -35,10 +35,14 @@
  10. `242f09fb` and `7ae2d623`: two target anchors rewritten as single statements, as `corpus` requires
      (deviation 8).
  11. `13afae09`: [owner choice 03](owner-choice-03.md) and its limit list (deviation 8).
+ 12. `5904d1a5`: the first H, at C `13afae09`. [Packet verify run 49151685433](https://github.com/ArrokothI/arrokothi/actions/runs/49151685433) failed three checks there
+     (deviation 9). The later commits sit on it, so C carries this report's first version, which H revises.
+ 13. `d52cc423`: registry and tool-test upkeep for that run (deviation 9).
+ 14. `fce427d5` and `a80e11e0`: [owner choice 04](owner-choice-04.md) and its first decision (deviation 9).
 - **Candidate H:** the commit that contains this report. C..H changes exactly the spec's administrative
   allowlist: this report and the 007 row.
 - **Push:** C and H are pushed once the owner approves. H's SHA and the CI run ID go in the external
-  handoff.
+  handoff. The first push carried C `13afae09` and H `5904d1a5`.
 
 ## Design amendments (`68e4593d`, design 01 §8)
 
@@ -66,7 +70,7 @@
 | **Expected observations (committed before their runners).** `host-input-cases.json` has 70 rows: HI-3's twelve shapes, and the counterexamples C01, C02, C03, C05 (TK-/OUT-/ATTR-) and C07. `admission-cases.json` has 248 rows: 8 new `PG-SHAPE` rows, 15 K rows and 8 CS-NS rows as refusals, and ABL-B15/B16 retired. | `packages/kernel/tests/{host-input-cases.json,host-input-cases.test.ts,host-input-runs.ts,admission-cases.json,admission-runs.ts,admission-family.ts,admission-ablation.test.ts}` |
 | **Fault oracle (CHK-08).** A declared `copyRefused` expectation with seven negative controls. Four scenarios cover each swept control's copy exit, so the sweep has 104 scenarios. Report faults now throw before the copy. The stale "the key could not be read" classes are removed. Oracle controls `test_count` goes from 390 to 373. | `packages/kernel/tests/sweep/{fault-oracle,fault-scenarios}.ts`, `packages/kernel/tests/{fault-oracle,contract-oracle,fault-sweep}.test.ts`, `tests/fixtures/packet-tools/oracle-controls.json` |
 | **Converted tests (HI-4 exceptions).** Each test that used an accessor, an inherited member or a Proxy at a host entry becomes a refusal row plus a plain or serial twin that keeps its oracle. | listed in the map |
-| **Registry upkeep.** 14 registered mutants are re-anchored and the adoption pointers updated (deviation 5). | `tests/fixtures/packet-tools/{mutations,adoption}.json` |
+| **Registry upkeep.** 14 registered and 2 value-cost mutants are re-anchored and the adoption pointers updated (deviations 5 and 9). The evidence copies, the complete source inventory, three tool tests and the realm creation probe follow the packet's moves (deviation 9). | `tests/fixtures/packet-tools/{mutations,adoption,value-cost,value-cost-source-files}.json`; `tests/tooling/{realm-byte-port.mjs,test_preserved_tools.py,test_transfer_limits.py,test_venv_detector.py}` |
 | **Records (HI-6).** 002: a host-inputs section, DEC-8 narrowed, the K2.2b order, bounds S and P, and the manifest count. 017: L-59 to L-61 added; L-09, L-11, L-53 and L-58 changed. Layer 3: values, sources, roadmap, authority and execution-cycle. The kernel-ownership inventory becomes 27 files. | `docs/development/{002-implemented-kernel-baseline,017-known-limitations,kernel-ownership}.md`, `mental-model/…`, `tests/conformance/architecture/kernel-landing-zone.test.ts` |
 | **The map and its check.** | `packages/kernel/tests/host-input-map.json`, [`host-input-map.test.ts`](host-input-map.test.ts) |
 | **Spec.** | [`verification.json`](verification.json) |
@@ -83,7 +87,7 @@
 | HI01-CHK-06 | `binding-facade.ts` converts eagerly into shape-preserving copies; the Outcome adapter stays lazy. Direct core rows exist, and the conversions are mapped. |
 | HI01-CHK-07 | Rows C07-* cover each entry's first answer, reads 0 and an unchanged view, plus choice (c)'s namespace and list shapes, unused powers and own-`undefined` powers. |
 | HI01-CHK-08 | `copyRefused` and its seven controls; four scenarios with exact reasons; facade decisions in the C07/PG-SHAPE rows. |
-| HI01-CHK-09 | `host-input-map.json` (46 files) and its check: paths, statuses and changed manifest rows, in both directions. Remapped DEC-9 and zone-inventory anchors; plain counterparts in each converted test. |
+| HI01-CHK-09 | `host-input-map.json` (52 files) and its check: paths, statuses and changed manifest rows, in both directions. Remapped DEC-9 and zone-inventory anchors; plain counterparts in each converted test. |
 | HI01-CHK-10 | 002, 017 and Layer-3 as above; work bound S counts the copy; `attemptEffect` and `addPolicyRule` gain P; L-58 matches; the manifest count is corrected to 248. |
 
 ## Old→new test map
@@ -198,6 +202,39 @@ the ledger stays at v0. Owner choice 02 decision 3 assigns this fix to this pack
    - *Limited origin.* `artifact-73555` (TOOLS-01 owner choice 04) gains dispatch `178:3` and `955:3`. Their
      converted tests leave them refused without a credited target. They are cited under `added` through
      owner choice 03's [list](owner-choice-03/limited-members.json).
+9. **[Packet verify run 49151685433](https://github.com/ArrokothI/arrokothi/actions/runs/49151685433)**, at C `13afae09`, failed `tool-tests`, `registered-mutants` and
+   `value-cost-mutants`. The other 20 checks passed, including `adoption` (`mappings_complete`) and the 5,929
+   repository tests. I had not run those three suites locally, on two wrong premises: that unchanged
+   `tests/tooling` and `scripts` made `tool-tests` irrelevant, and that unchanged SDK and capture code made
+   the value-cost registry irrelevant. Both pin repository facts this packet moved. By mechanism:
+   - *Evidence copies.* Each registry case runs in a temporary copy of the registry's shared files, its
+     source trees and the case's own files. `zone-analysis.ts` now imports `host-input-entries.ts`, which no
+     copy held, so every case that loads `zone-analysis.ts` failed to load: 17 registered cases (the
+     state-owner and K1.3 families, "Test inventory changed or skipped") and one value-cost case. Both
+     registries' shared files now add it beside `zone-inventory.ts`, the helper `zone-analysis.ts` already
+     imported. A check of every case's copy against the relative imports of its files finds no other new
+     escape against B.
+   - *Complete source inventory.* `value-cost-source-files.json` lists every source file the value-cost
+     probes certify. It gains `host-input.ts` and `host-marker.ts`, as K2.2b added `admission.ts`. This
+     failed all 18 value-cost baselines.
+   - *Stale anchors.* Two value-cost C1 mutants (MO1, registered twice, and MR1) were anchored on text this
+     packet rewrote. They are re-anchored to the copied text with recomputed IDs, as the 14 registered
+     mutants were. Every other anchor in both registries occurs exactly once.
+   - *Position pins in tool tests.* Three tool tests pin register keys or a target declaration that the
+     conversions moved (creation 404→402, 596→594 and 796→794; dispatch 1462→1453; host-members 162→173;
+     ingress 503→500 and 922→919), and the limited origin's later lists, which owner choice 03 extended.
+     They now name the same tests where they sit; classifications are unchanged.
+   - *Realm probe.* BINDING-01's creation probe installed its lexical hop from an own `payload` getter,
+     which the entry copy refuses without calling. The hop now fires after the core loads and just before
+     the call, over an own data payload. Both recorded observations reproduce unchanged
+     ([owner choice 04](owner-choice-04.md) decision 2).
+   - *A lost credit.* Under `RC-ELEMENT-READ`, `value-cost.c1.dispatch`'s two converted tests still fail,
+     but through the facade's precondition `assert.fail`, which now runs while the plain twins' `Object.keys`
+     or `Object.freeze` replacement is live. The witness never credits that. At B the same assertion ran
+     before the replacement. Owner choice 04 decision 1 drops the mutant from that case; six other C1 cases
+     still kill it.
+   - *Spec.* `verification.json` no longer preserves `tests/tooling`, where four files change, each listed in
+     the map. It preserves owner choices 03 and 04.
 
 ## Limits (017)
 
@@ -229,15 +266,26 @@ the ledger stays at v0. Owner choice 02 decision 3 assigns this fix to this pack
 | `registry-check.mjs` | 35 oracle comparisons, 35 mutants |
 | Example tests | 18/18 |
 | `check:builder-docs` | passed |
-| Adoption (`corpus` at C, in the temporary worktree) | `mappings_complete`. 1,549 origins (269 complete, 1,280 triaged, none pending); 76 suite targets, 18 credited by reading; 1,226 register entries; preserved table equal to the census |
+| Adoption (`corpus` at `13afae09`, in the temporary worktree) | `mappings_complete`. 1,549 origins (269 complete, 1,280 triaged, none pending); 76 suite targets, 18 credited by reading; 1,226 register entries; preserved table equal to the census |
+
+The rows above ran at or before `13afae09`. No production file, and no test file in the adoption scope,
+changed after it. For deviation 9:
+
+| Check | Result |
+|---|---|
+| `tool-tests`, full, at `d52cc423` | 777 tests, OK (1,585 s) |
+| Registry diagnostic: `packet_tools`'s own `run_case` on the commit's blobs, for the cases CI failed (not the guarded operation, so not evidence) | Registered, at `d52cc423`: the 19 invalid baselines now pass, and their 24 mutants are killed. Value-cost, at `d52cc423`: 18/18 baselines pass and 237 of 238 mutants are killed; the 238th is `RC-ELEMENT-READ` in `c1.dispatch`. At `a80e11e0`, that case's baseline passes and its two remaining mutants are killed. |
+| Evidence-copy closure: every case's relative imports, B against C | no new escape |
+| Realm probe (`realm-probe.mjs`, both creation cases and the JSON shadow) | recorded observations reproduce |
+| Mutant anchors, both registries | each of 648 edits matches exactly once |
+| Old→new map check at C | 3/3, 52 files |
 
 **Not run locally:**
-- `tool-tests`. `tests/tooling` and `scripts` are unchanged.
-- The guarded `inventory`, `dimensions` and `mutations` operations. They need a pristine checkout, and the
-  owner's worktree approval covered `regenerate` and `corpus` only. Kills of the re-anchored mutants were
-  checked one by one, as above.
-- `value-cost-*`. The SDK and capture code are unchanged.
-- `archive-tests`.
+- The guarded `inventory`, `dimensions` and `mutations` operations as such. The diagnostic above runs the
+  cases CI failed; all other registry cases passed in run 49151685433.
+- `corpus` at C. No file in the adoption scope changed after `13afae09`, where it passed locally and in CI.
+- `value-cost-dimensions`, `value-cost-continuations` and `archive-tests`. They passed in run 49151685433, and
+  none of their inputs changed after it.
 
 CI runs the full spec.
 
@@ -255,8 +303,9 @@ CI runs the full spec.
 
 **Strongest remaining risk:** the four per-entry V-ENV readings this packet wrote (deviations 5 and 8),
 two of them for leaves that deliberately install accessors on `Object.prototype`. Owner choice 03
-leaves them to the reviewer's judgment. Next is the registry's mutation and inventory operations,
-which run in full only in CI.
+leaves them to the reviewer's judgment. Next is deviation 9's narrowing of two earlier packets' registry
+witnesses (owner choice 04): the realm hop now fires before the call, and `c1.dispatch` no longer kills
+`RC-ELEMENT-READ`.
 
 No third-party code, dependency or service was added.
 
