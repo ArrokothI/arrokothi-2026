@@ -275926,6 +275926,11 @@
             "decision": "docs/development/work/BINDING-01/design-01.md",
             "members": "docs/development/work/BINDING-01/design-01/limited-members.json",
             "sha256": "459dbfa76772d6efe3a56be648278cf07b26dbd9385783c96aec16a3cd712da6"
+          },
+          {
+            "decision": "docs/development/work/HOST-INPUT-01/owner-choice-03.md",
+            "members": "docs/development/work/HOST-INPUT-01/owner-choice-03/limited-members.json",
+            "sha256": "3e8e35d3300ec30811e44d73310abd6866a56baf86d0e972a469412c145456b0"
           }
         ]
       }

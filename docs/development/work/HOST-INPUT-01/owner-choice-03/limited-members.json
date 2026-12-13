@@ -1,0 +1,14 @@
+[
+  {
+    "origin": "artifact-73555fe668cc180905b1e49a",
+    "member": "packages/kernel/tests/dispatch.test.ts:178:3@5a8d958ffdab",
+    "title": "K11-R4-DISP-01 validation uses the primordial integer test even if the observation pollutes it",
+    "cause": "HOST-INPUT-01 converted the test: its shifting or polluting bound getter is now refused at entry, so the span changed. Refused, without a credited target, in a limited origin."
+  },
+  {
+    "origin": "artifact-73555fe668cc180905b1e49a",
+    "member": "packages/kernel/tests/dispatch.test.ts:955:3@5a8d958ffdab",
+    "title": "descriptor pollution and an inherited indexed trap together still commit the exact batch",
+    "cause": "HOST-INPUT-01 converted the test: an inherited request member is now refused at entry, so the span changed. Refused, without a credited target, in a limited origin."
+  }
+]

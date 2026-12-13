@@ -302,7 +302,7 @@
           "old": "the maintained subset's selection (report: and takeover: prefixes) and the comment naming the complete sweep as 66 scenarios",
           "new": "the subset adds an exclusion part, \"!refused by the entry copy\", so the four entry-copy refusal scenarios run only in the complete sweep (104 scenarios; the comment said 66, the base had 100); the pinned test, its 37 count and every assertion are unchanged",
           "kind": "selection",
-          "ref": "design 01 §8.8; owner's answer of 2026-12-13"
+          "ref": "design 01 §8.8; owner choice 03"
         }
       ]
     },
@@ -660,7 +660,13 @@
           "old": "unread witnesses: three single-member dispatch witnesses, review 11's TOOLS-02 witness, and recovery-ambient's TOOLS-02 witness (six members)",
           "new": "the three dispatch witnesses and review 11's are removed and recovery-ambient's keeps five members, since their converted leaves are refused members now; two member targets (authorized_replacement) with per-entry readings close the two complete origins",
           "kind": "target",
-          "ref": "design 01 §4; owner's answer of 2026-12-13"
+          "ref": "design 01 §4; owner choice 03"
+        },
+        {
+          "old": "limited origin artifact-73555 cites three later member lists",
+          "new": "cites a fourth, owner choice 03's, naming dispatch 178:3 and 955:3, whose converted tests leave them refused without a credited target",
+          "kind": "limit",
+          "ref": "owner choice 03 decision 4"
         }
       ]
     },
