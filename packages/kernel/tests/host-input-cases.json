@@ -18,7 +18,7 @@
     "fields": "the fields each row lists, in its order",
     "ans": "refused:<classification>@<position>/<E | Eb | -, the Execution ID>[<reason>] for a Result refusal; threw:<constructor>[<message>]; accepted:<state> for inspect; wd@<pos>, approve@<pos> and the other admission-cases.json texts; unknown[<reason>] for fireTimer; a bare attempt reason; a policy change as in admission-cases.json",
     "reads": "getter, setter and trap calls made by the call",
-    "state": "same: the Execution's version, nextAcceptancePosition and nextRefusalPosition, tenant-a's policy version, the dispatch epoch, pendingEffects() and pendingTimers() are unchanged by the call. refused+1: only nextRefusalPosition advanced, by one. changed: anything else",
+    "state": "same: the Execution's version, nextAcceptancePosition and nextRefusalPosition, tenant-a's policy version, the dispatch epoch, pendingEffects() and pendingTimers() are unchanged by the call. refused+1: one refusal was recorded: nextRefusalPosition and the Execution's version each advanced by one, and nothing else changed. changed: anything else",
     "next": "the acceptance position of a probe input submitted to E after the call; '-' when the fixture is not probed",
     "by": "the record's approver or withdrawer namespace; '-' when nothing is recorded",
     "equals-unmutated": "yes when the answer, records, receipt, epoch, grant and deliveries are deep-equal to the same run whose callback or getter changes nothing"

@@ -4,6 +4,12 @@
  * The committed `red=` list requires a mismatch on every named row. The same harness first checks the
  * unchanged tree.
  *
+ * HOST-INPUT-01 (design 01 §3, §8.4) retires ABL-B15 and ABL-B16 as equivalent mutants. Their edit still
+ * applies, and their rows must stay green under it: the entry copy refuses the namespace accessor before
+ * attribution runs, so moving the read changes nothing. Each names the must-fail fixture that now catches
+ * the late host read it modelled (`host-input-fixtures.ts`), and the row records `retired=equivalent;
+ * green=<rows>; caught-by=<fixture>`.
+ *
  * Where a commit arm re-asserts the removed check (B2, B6, B7), the ablated call throws the arm's stale-plan
  * error instead of recording; the row is red either way. B2's replacement is one contiguous span, from
  * `#attemptEffect`'s request through `#recordAttempt`'s ledger read: it captures the ledger before the
@@ -19,6 +25,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MANIFEST } from "./admission-runs.ts";
+import { FIXTURES } from "./host-input-fixtures.ts";
 import { familyCases } from "./admission-family.ts";
 import { repositoryConfigPath } from "./zone-analysis.ts";
 
@@ -38,7 +45,13 @@ interface Ablation {
   /** Every listed manifest row must turn red independently. */
   readonly rows: readonly string[];
   readonly edit: (text: string) => string;
+  /** HOST-INPUT-01: a retired equivalent mutant names the must-fail fixture that now catches its defect. */
+  readonly caughtBy?: string;
 }
+
+/** The committed observation an ablation must produce. */
+const expected = (ablation: Ablation): string =>
+  ablation.caughtBy === undefined ? `red=${ablation.rows.join(",")}` : `retired=equivalent; green=${ablation.rows.join(",")}; caught-by=${ablation.caughtBy}`;
 
 const OWNER_RECHECK = [
   "    const basis = (this.#state.find(executionId) as ExecutionReader).version;",
@@ -159,12 +172,14 @@ const ABLATIONS: readonly Ablation[] = [
     id: "ABL-B15", // late-withdraw
     file: "coordinator.ts",
     rows: ["CS-NS-withdraw-withdraw", "CS-NS-withdraw-attempt", "CS-NS-withdraw-cancel"],
+    caughtBy: "MF-1e",
     edit: (text) => lateAttribution(text, "caller", "    const withdrawal: WithdrawalRecord = PrimordialObjectFreeze({"),
   },
   {
     id: "ABL-B16", // late-consent
     file: "coordinator.ts",
     rows: ["CS-NS-approve-attempt", "CS-NS-approve-cancel"],
+    caughtBy: "MF-1b",
     edit: (text) => lateAttribution(text, "approver", "    const consent: ConsentRecord = PrimordialObjectFreeze({"),
   },
 ];
@@ -205,7 +220,11 @@ function ablationObservations(): Readonly<Record<string, string>> {
           assert.ok(Object.hasOwn(ablated, row), `missing observation for ${row}`);
           return ablated[row] !== MANIFEST.rows[row]?.observation;
         });
-        out[ablation.id] = `red=${red.join(",")}`;
+        if (ablation.caughtBy === undefined) out[ablation.id] = `red=${red.join(",")}`;
+        else {
+          const green = ablation.rows.filter((row) => !red.includes(row));
+          out[ablation.id] = red.length === 0 ? `retired=equivalent; green=${green.join(",")}; caught-by=${ablation.caughtBy}` : `not equivalent: red=${red.join(",")}`;
+        }
       } finally {
         writeFileSync(path, original);
       }
@@ -221,10 +240,29 @@ const RUNS: Record<string, () => string> = {};
 for (const ablation of ABLATIONS) RUNS[ablation.id] = () => ablationObservations()[ablation.id] ?? "not run";
 
 test("each ablation names a manifest row of another runner", () => {
-  for (const { id, rows } of ABLATIONS) {
+  for (const ablation of ABLATIONS) {
+    const { id, rows } = ablation;
     assert.ok(rows.length > 0);
     for (const row of rows) assert.ok(MANIFEST.rows[row] !== undefined && !row.startsWith("ABL"), id);
-    assert.equal(MANIFEST.rows[id]?.observation, `red=${rows.join(",")}`, id);
+    assert.equal(MANIFEST.rows[id]?.observation, expected(ablation), id);
+  }
+});
+
+test("HOST-INPUT-01: each retired ablation is caught by an R1 must-fail fixture on the same actor", () => {
+  const retired = ABLATIONS.filter((ablation) => ablation.caughtBy !== undefined);
+  assert.deepEqual(retired.map((ablation) => ablation.id), ["ABL-B15", "ABL-B16"]);
+  for (const ablation of retired) {
+    const fixture = FIXTURES.find((candidate) => candidate.id === ablation.caughtBy);
+    assert.ok(fixture !== undefined, `${ablation.id}: ${ablation.caughtBy} is a must-fail fixture`);
+    assert.equal(fixture.rule, "R1", ablation.id);
+    // The fixture reads the same host actor late, in the facade entry that ablation's method serves.
+    const actor = ablation.id === "ABL-B15" ? "caller" : "approver";
+    const entry = ablation.id === "ABL-B15" ? "withdrawEffect" : "decideConsent";
+    const edited = fixture.edit(readFileSync(fixture.file, "utf8"));
+    const at = edited.indexOf(`      const late = ${actor}.namespace;\n`);
+    assert.ok(at > 0, `${ablation.id}: ${fixture.id} reads ${actor}.namespace late`);
+    const members = [...edited.slice(0, at).matchAll(/^ {4}(\w+): \(/gm)].map((match) => match[1]);
+    assert.equal(members.at(-1), entry, `${ablation.id}: ${fixture.id} is in the facade's ${entry}`);
   }
 });
 

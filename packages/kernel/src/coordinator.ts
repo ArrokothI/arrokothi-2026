@@ -1682,8 +1682,9 @@ export class ExecutionCoordinator {
    * from bare inspection. The submission grant handed to the Driver with the current attempt must be
    * presented back here by reference identity; inspected coordinates alone authorize nothing.
    *
-   * Every caller observation happens before step 2's lookup, so a getter that reenters the Kernel
-   * is ordered before this decision's checks rather than inside them (K1.2-DEC-10). A refusal is
+   * The caller is copied at entry and runs no host code (HOST-INPUT-01). Every envelope observation
+   * happens before step 2's lookup, so a Runtime getter that reenters the Kernel is ordered before
+   * this decision's checks rather than inside them (K1.2-DEC-10). A refusal is
    * recorded and returned; the Kernel never redelivers or retries on its own (OA-5).
    */
   submitOutcome(
