@@ -17,7 +17,7 @@
  * CX-6 fence for losing Outcomes and an optional Driver cancellation request.
  *
  * **It is not a working Kernel yet.** K2.1 adds Effect intents only behind an internal test factory
- * (`test-admission.ts`), which this entry does not export: a coordinator built here refuses an Outcome
+ * (`effect-mode.ts`), which this entry does not export: a coordinator built here refuses an Outcome
  * proposing an Effect whole until K2.3. K2.2a puts the operation contract around the factory's test
  * admission (`operation-port.ts`, also not exported); K2.2b replaces the test admission with production
  * admission. The legacy bridge, the SDK host

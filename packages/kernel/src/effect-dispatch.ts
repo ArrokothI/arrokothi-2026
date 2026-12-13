@@ -1,15 +1,17 @@
 /**
  * K2.1 Effect mode: the identities, records, views and adapter boundary of accepted Effect intents and
  * their physical attempts. Internal: `index.ts` re-exports nothing from this module, and only the test
- * factory (`test-admission.ts`) can switch a coordinator into Effect mode (owner choice 01, decision 4).
+ * factory (`effect-mode.ts`) can switch a coordinator into Effect mode (owner choice 01, decision 4).
  *
  * `mental-model/concepts/actions.md` owns the terms; `mechanisms/execution-cycle.md` owns the Outcome
  * decision that records intents; `mechanisms/actions.md` owns admission and sending. K2.1 implements
  * only intents, their same-Outcome binding, dispatch from committed records behind a named **test**
  * admission, and attempt records (design 01 and design 02 of `docs/development/work/K2.1/`). K2.2a adds
- * the operation-contract check around that test admission (`operation-port.ts`) and the permanent
- * validation refusal record (designs A-01 to A-03 of `docs/development/work/K2.2/`). Policy, consent and
- * the admission receipt are K2.2b's; settlement, evidence and result ingress are K2.3's.
+ * the operation-contract check (`operation-port.ts`) and the permanent validation refusal record (designs
+ * A-01 to A-03 of `docs/development/work/K2.2/`). K2.2b replaces the test admission with production
+ * admission (design B-01, owner choice B-01): policy rules (`admission.ts`), exact consent, withdrawal,
+ * the dispatch epoch, and an attempt row that is the admission record, with its receipt and acceptance
+ * position. Settlement, evidence and result ingress are K2.3's.
  *
  * This module imports nothing from `outcome.ts`: the dispatcher builds every request from committed
  * Kernel records, so no proposal type is reachable from the send path (K21-5's structural guard).
@@ -30,15 +32,12 @@
  * and not a fourth W-1 selector. K2.3 may replace both when it defines result ingress.
  */
 
+import type { PolicyRule } from "./admission.ts";
 import { packIdentity } from "./identity.ts";
-import type { Receipt } from "./identity.ts";
+import type { AuthenticatedCaller, Receipt } from "./identity.ts";
 import type { BoundaryValue } from "./value-types.ts";
 
 const PrimordialObjectFreeze = Object.freeze;
-const PrimordialReflectApply = Reflect.apply;
-const PrimordialWeakSet = WeakSet;
-const PrimordialWeakSetAdd = WeakSet.prototype.add;
-const PrimordialWeakSetHas = WeakSet.prototype.has;
 
 // -- Branded internal identities ------------------------------------------------
 
@@ -70,6 +69,10 @@ export interface EffectIntentRecord {
    * operation-contract port receives this text; it is in no view.
    */
   readonly inputText: string;
+  /** K2.2b: the account the proposal named, stored exactly; `null` when it named none. */
+  readonly account: string | null;
+  /** K2.2b: the resource version the proposal named, stored exactly; `null` when it named none. */
+  readonly resourceVersion: string | null;
   /** The Outcome-acceptance receipt: the same decision. Never proof of an attempt's authorization. */
   readonly receipt: Receipt;
 }
@@ -96,6 +99,8 @@ export interface EffectIntentView {
   readonly operation: string;
   readonly operationRevision: string;
   readonly input: BoundaryValue;
+  readonly account: string | null;
+  readonly resourceVersion: string | null;
   readonly receipt: Receipt;
 }
 
@@ -107,23 +112,78 @@ export interface EffectBindingView {
 }
 
 /**
- * One physical attempt as inspection shows it.
+ * K2.2b: the receipt of one admission (design B-01 §1.7). Internal: the public `ReceiptBoundary` union is
+ * unchanged until Effects go public (K2.3). Its position is the Execution's acceptance position, which
+ * orders the admission against the Outcome that created the intent, any consent decision or withdrawal,
+ * and later exchanges. Frozen; minted only by `mintAdmissionReceipt`.
+ */
+export interface AdmissionReceipt {
+  readonly boundary: "effect_admission";
+  readonly token: string;
+  readonly position: number;
+}
+
+/** K2.2b: the policy an admission was decided under, read at the commit. Frozen. */
+export interface AttemptPolicy {
+  /** The authority scope whose rules applied: the Execution's. */
+  readonly scope: string;
+  /** That scope's policy version at the commit. */
+  readonly version: number;
+  /** The matching allow rules, sorted. */
+  readonly allows: readonly string[];
+  /** Every attenuation of the operation, all satisfied, sorted. */
+  readonly attenuations: readonly string[];
+}
+
+/**
+ * One physical attempt as inspection shows it. K2.2b: the row is the admission record. It carries the
+ * decision it rests on (the contract, the policy and any consent) and its admission receipt. The
+ * dispatch epoch it was recorded under is retained but shown only to the host.
  *
  * `handoff` reports the adapter call only: `failed` establishes no external failure and authorizes no
- * retry. `evidence` is `"none"` throughout K2.1: no evidence of the external result has been accepted,
- * so the result is unknown and the intent's obligation stands (design 02 § 6). K2.3 replaces it.
+ * retry. `evidence` is `"none"`: no evidence of the external result has been accepted, so the result is
+ * unknown and the intent's obligation stands (K2.1 design 02 § 6). K2.3 replaces it.
  */
 export interface ActionAttemptView {
   readonly attemptId: string;
   readonly effectId: string;
   readonly ordinal: number;
-  /** The declared name of the test admission that admitted it. Not a production admission. */
-  readonly admittedBy: string;
-  /** K2.2a: the operation contract check 2 answered `valid` with: the declared revision's digest. */
+  /** K2.2a: the operation contract the check answered `valid` with: the declared revision's digest. */
   readonly contract: string;
+  readonly policy: AttemptPolicy;
+  /** The approval the commit used, when an attenuation required consent; otherwise `null`. */
+  readonly consent: { readonly position: number } | null;
+  readonly receipt: AdmissionReceipt;
   readonly handoff: AttemptHandoff;
   readonly failure: string | null;
   readonly evidence: "none";
+}
+
+/**
+ * K2.2b: one consent decision (design B-01 §1.4). Keyed by (Effect ID, contract); the first decision for
+ * a pair is final. It copies the exact action it binds and names the approver. It takes an acceptance
+ * position and mints no receipt. Frozen; the record and its view are the same object.
+ */
+export interface ConsentRecord {
+  readonly effectId: string;
+  readonly contract: string;
+  readonly decision: "approve" | "deny";
+  /** The approver's namespace, from the host's authentication. */
+  readonly approver: string;
+  readonly position: number;
+  readonly operation: string;
+  readonly operationRevision: string;
+  readonly account: string | null;
+  readonly resourceVersion: string | null;
+  readonly input: BoundaryValue;
+}
+
+/** K2.2b: one withdrawal (design B-01 §1.5). Permanent for its Effect. Frozen; record and view alike. */
+export interface WithdrawalRecord {
+  readonly effectId: string;
+  /** The withdrawing caller's namespace. */
+  readonly withdrawer: string;
+  readonly position: number;
 }
 
 /**
@@ -147,27 +207,20 @@ export interface EffectsView {
   readonly attempts: readonly ActionAttemptView[];
   /** K2.2a: validation refusals, in the order they were recorded. */
   readonly refusals: readonly ActionRefusalView[];
+  /** K2.2b: consent decisions, in acceptance order. */
+  readonly consents: readonly ConsentRecord[];
+  /** K2.2b: withdrawals, in acceptance order. */
+  readonly withdrawals: readonly WithdrawalRecord[];
 }
 
-// -- The test admission and the adapter --------------------------------------------
-
-/** What the test admission sees: a frozen Kernel-built view of one committed intent. */
-export interface AdmissionView {
-  readonly executionId: string;
-  readonly effectId: string;
-  readonly proposalKey: string;
-  readonly operation: string;
-  readonly operationRevision: string;
-  readonly input: BoundaryValue;
-}
+// -- Dispatch ownership, the adapter and the answers ----------------------------------
 
 /**
- * A named test admission (decision 1 of brief 01). Only `declareTestAdmission` makes one, and Effect
- * mode accepts nothing else. Exactly `"admit"` admits; any other answer, or a throw, withholds.
+ * K2.2b: the capability to record admissions in one coordinator (design B-01 §1.6). `claimDispatch` makes
+ * a fresh frozen one and supersedes every earlier one; it is compared by object identity only.
  */
-export interface TestAdmission {
-  readonly name: string;
-  readonly decide: (intent: AdmissionView) => unknown;
+export interface DispatchOwner {
+  readonly epoch: number;
 }
 
 /** The exact request one attempt hands the adapter, built from committed records. Frozen. */
@@ -178,6 +231,10 @@ export interface ActionRequest {
   readonly operation: string;
   readonly operationRevision: string;
   readonly input: BoundaryValue;
+  /** K2.2b: the intent's account, exactly; `null` when it names none. */
+  readonly account: string | null;
+  /** K2.2b: the intent's resource version, exactly; `null` when it names none. */
+  readonly resourceVersion: string | null;
 }
 
 /**
@@ -200,49 +257,79 @@ export interface EffectKey {
   readonly effectId: string;
 }
 
+/** K2.2b: the answers of `attemptEffect` (design B-01 §1.2). Only the last records an admission. */
 export type EffectAttemptAnswer =
   | {
       readonly attempted: false;
       readonly reason:
+        | "stale_dispatcher"
         | "unknown_effect"
         | "execution_ended"
         | "not_committed"
-        | "already_attempted"
         | "refused"
+        | "withdrawn"
         | "admission_in_progress"
-        | "contract_unavailable"
-        | "withheld";
+        | "contract_unavailable";
     }
-  | { readonly attempted: true; readonly attemptId: string; readonly handoff: AttemptHandoff };
+  | { readonly attempted: false; readonly reason: "already_attempted"; readonly attemptId: string; readonly receipt: AdmissionReceipt }
+  | { readonly attempted: false; readonly reason: "denied"; readonly policy: "deny" | "no_allow" | "attenuation"; readonly rules: readonly string[] }
+  | { readonly attempted: false; readonly reason: "consent_required"; readonly contract: string }
+  | { readonly attempted: false; readonly reason: "consent_denied"; readonly position: number }
+  | { readonly attempted: true; readonly attemptId: string; readonly handoff: AttemptHandoff; readonly receipt: AdmissionReceipt };
+
+/** K2.2b: one policy change's answer. `changed: false` is an identical re-add: the version is unchanged. */
+export type PolicyChange =
+  | { readonly accepted: true; readonly changed: boolean; readonly scope: string; readonly ruleId: string; readonly version: number }
+  | { readonly accepted: false; readonly code: string; readonly path: string };
+
+/** K2.2b: one scope's rules as the host reads them: its version and its rules, sorted by rule ID. */
+export interface PolicyView {
+  readonly scope: string;
+  readonly version: number;
+  readonly rules: readonly PolicyRule[];
+}
+
+/** K2.2b: what an approver sends. */
+export interface ConsentRequest {
+  readonly executionId: string;
+  readonly effectId: string;
+  readonly contract: string;
+  readonly decision: "approve" | "deny";
+}
+
+/**
+ * K2.2b: an approver. Internal: it extends the public `AuthenticatedCaller` with the approve power, so
+ * that type is unchanged (owner choice B-01, Q6). `approveScopes` is read through `hostMember`.
+ */
+export interface Approver extends AuthenticatedCaller {
+  readonly approveScopes?: readonly string[];
+}
+
+/** K2.2b: `decideConsent`'s answers. A repeat returns the original record, the same object. */
+export type ConsentAnswer =
+  | {
+      readonly accepted: false;
+      readonly reason: "unknown_effect" | "not_authorized" | "malformed_request" | "execution_ended" | "not_committed" | "refused" | "withdrawn" | "already_attempted";
+    }
+  | { readonly accepted: true; readonly repeated: boolean; readonly consent: ConsentRecord };
+
+/** K2.2b: `withdrawEffect`'s answers. After admission it records nothing: the action may have run. */
+export type WithdrawAnswer =
+  | { readonly withdrawn: false; readonly reason: "unknown_effect" | "not_authorized" | "execution_ended" | "not_committed" | "refused" }
+  | { readonly withdrawn: false; readonly reason: "may_have_acted"; readonly attemptId: string; readonly receipt: AdmissionReceipt }
+  | { readonly withdrawn: true; readonly repeated: boolean; readonly withdrawal: WithdrawalRecord };
 
 /** The fixed text an adapter failure keeps when its reason is not a primitive string. */
 export const ADAPTER_FAILURE_FALLBACK = "Action adapter failed";
 
-// -- The brand ------------------------------------------------------------------------
-
-const declared = new PrimordialWeakSet<object>();
-
-/** Records `admission` as a declared test admission. Called only by `declareTestAdmission`. */
-export const brandTestAdmission = (admission: TestAdmission): void => {
-  PrimordialReflectApply(PrimordialWeakSetAdd, declared, [admission]);
-};
-
-/** Whether `value` was made by `declareTestAdmission`. */
-export const isDeclaredTestAdmission = (value: unknown): boolean =>
-  value !== null && typeof value === "object" && PrimordialReflectApply(PrimordialWeakSetHas, declared, [value]) === true;
-
 // -- Builders -------------------------------------------------------------------------
 
-/** The admission's view of one committed intent. */
-export const admissionViewOf = (executionId: string, intent: EffectIntentRecord): AdmissionView =>
-  PrimordialObjectFreeze({
-    executionId,
-    effectId: intent.effectId,
-    proposalKey: intent.proposalKey,
-    operation: intent.operation,
-    operationRevision: intent.operationRevision,
-    input: intent.input,
-  });
+/**
+ * K2.2b: the one place an admission receipt comes into existence, beside `mintReceipt` and with its token
+ * rule: the boundary's prefix, the Execution ID and the acceptance position.
+ */
+export const mintAdmissionReceipt = (position: number, executionId: string): AdmissionReceipt =>
+  PrimordialObjectFreeze({ boundary: "effect_admission" as const, token: `adm:${executionId}:${position}`, position });
 
 /** The exact request of one recorded attempt, from its committed intent. */
 export const requestOf = (executionId: string, intent: EffectIntentRecord, attemptId: ActionAttemptId): ActionRequest =>
@@ -253,4 +340,6 @@ export const requestOf = (executionId: string, intent: EffectIntentRecord, attem
     operation: intent.operation,
     operationRevision: intent.operationRevision,
     input: intent.input,
+    account: intent.account,
+    resourceVersion: intent.resourceVersion,
   });

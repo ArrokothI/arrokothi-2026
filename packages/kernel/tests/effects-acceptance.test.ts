@@ -39,7 +39,7 @@ for (const count of [0, 1, 3]) {
       assert.deepEqual(intent.input, { reportRef: `p${index}` });
     }
     assert.deepEqual(after.effects.attempts, [], "acceptance attempts nothing");
-    assert.equal(env.spies.decided.length + env.spies.invoked.length, 0, "acceptance calls neither the admission nor the adapter");
+    assert.equal(env.spies.checked.length + env.spies.invoked.length, 0, "acceptance calls neither the contract port nor the adapter");
     assert.equal(after.pending.length, count, "committed intents are pending for the host-pumped dispatcher");
   });
 }

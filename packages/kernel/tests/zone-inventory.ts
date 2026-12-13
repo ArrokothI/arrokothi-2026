@@ -37,7 +37,7 @@ export const ACCESS_INVENTORY: readonly InventoryEntry[] = [
   // coordinator.ts
   { file: "coordinator.ts", kind: "assertion", mode: "introduce", text: "initialObserved as InputContent", count: 1, reason: "an observed caller value already checked to be a non-null object; acceptInputContent reads it only through observeField (its parameter is an envelope seed below)" },
   { file: "coordinator.ts", kind: "index", mode: "read", text: "controls[index]", count: 1, bounded: true, reason: "the trusted host's controlScopes list (DEC-8 host contract), read below its own length" },
-  { file: "coordinator.ts", kind: "index", mode: "read", text: "cancels[index]", count: 1, bounded: true, reason: "the trusted host's cancelScopes list (K1.3, the same host contract as controlScopes), read below its own length" },
+  { file: "coordinator.ts", kind: "index", mode: "read", text: "cancels[index]", count: 1, bounded: true, reason: "the trusted host's cancelScopes list (K1.3, the same host contract as controlScopes), read below its own length" }, { file: "coordinator.ts", kind: "index", mode: "read", text: "approves[index]", count: 1, bounded: true, reason: "the trusted host's approveScopes list (K2.2b, owner choice B-01 Q6; the same host contract as cancelScopes), read below its own length" },
   { file: "coordinator.ts", kind: "index", mode: "read", text: "scalars[scalarIndex]", count: 1, bounded: true, reason: KERNEL_LIST },
   { file: "coordinator.ts", kind: "spread", mode: "read", text: "...already.decision", count: 1, reason: "the frozen Kernel-built decision retained for replay" },
   { file: "coordinator.ts", kind: "spread", mode: "read", text: "...decision", count: 1, reason: "#accept's frozen Kernel-built decision" },
@@ -89,21 +89,26 @@ export const FOREIGN_CALLS: ReadonlyMap<string, string> = new Map([
   ["requestTakeover PrimordialReflectApply(establish, this.#driver, [exchange.activation])", "the Driver's safe-replacement callback on the frozen current Activation; K1.2-DEC-19 revalidates after it"],
   ["#requestCancellation PrimordialReflectApply(ask, this.#driver, [request])", "the Driver's cancellation request (owner choice 01), after the cancellation is recorded (post-commit); its return value is never read"],
   ["readClock PrimordialReflectApply(now, clock, [])", "the host clock's `now`, resolved on its own chain (K1.3): a trusted host callback that may reenter, read before the basis of every plan it informs"],
-  // K2.1 (design 02 § 5): the named test admission's callback, under the per-Effect in-flight guard;
-  // `#recordAttempt` re-establishes every check and binds its basis after it.
-  ["#attemptEffect PrimordialReflectApply(mode.admission.decide, undefined, [view])", "the declared test admission's decision on a frozen Kernel-built intent view; it may reenter, and nothing is recorded until #recordAttempt revalidates after it"],
+  // K2.1's test-admission callback was retired with the test admission (K2.2b, owner choice B-01).
   ["#invokeAdapter PrimordialReflectApply(mode.invoke, mode.adapter, [requestOf(executionId, intent, attemptId), report])", "the trusted adapter's invoke with the frozen request and a fresh report capability, after the attempt is recorded (post-commit); its return value is never read"],
-  // K2.2a (design A-01 §1.3): the operation-contract port's `check`, read once at installation, called
-  // twice per attempt under the per-Effect guard; its answer is observed once by readContractAnswer and
-  // nothing is recorded until #recordRefusal or #recordAttempt revalidates after it.
+  // K2.2a (design A-01 §1.3): the operation-contract port's `check`, read once at installation and (K2.2b,
+  // owner choice B-01 Q4) called once per attempt under the per-Effect guard; its answer is observed once
+  // by readContractAnswer and nothing is recorded until #recordRefusal or #recordAttempt revalidates after it.
   ["#checkContract PrimordialReflectApply(mode.check, mode.contracts, [request])", "the trusted operation-contract port's check on a frozen Kernel-built request; it may reenter, a throw is unusable, and nothing is recorded until the commit revalidates after it"],
   // The internal test factory reaches the coordinator's private Effect machinery through the frozen
   // accessor its static block built. The analysis cannot resolve a call through that record, so it is
   // treated conservatively as foreign; the callees are the coordinator's own methods.
-  ["createTestEffectCoordinator access.install(coordinator, configuration.admission, configuration.adapter, configuration.contracts, limit as number)", "the coordinator's own #installEffects, through its static accessor"],
+  ["createTestEffectCoordinator access.install(coordinator, configuration.adapter, configuration.contracts, limit as number)", "the coordinator's own #installEffects, through its static accessor"],
   ["createTestEffectCoordinator access.inspect(coordinator, caller, executionId)", "the coordinator's own #inspectEffects, through its static accessor"],
   ["createTestEffectCoordinator access.pending(coordinator)", "the coordinator's own #pendingEffects, through its static accessor"],
-  ["createTestEffectCoordinator access.attempt(coordinator, key)", "the coordinator's own #attemptEffect, through its static accessor"],
+  ["createTestEffectCoordinator access.attempt(coordinator, owner, key)", "the coordinator's own #attemptEffect, through its static accessor"],
+  // K2.2b (design B-01 §1.1): the policy, consent, withdrawal and dispatch-claim controls, the same way.
+  ["createTestEffectCoordinator access.claim(coordinator)", "the coordinator's own #claimDispatch, through its static accessor"],
+  ["createTestEffectCoordinator access.addRule(coordinator, rule)", "the coordinator's own #addPolicyRule, through its static accessor"],
+  ["createTestEffectCoordinator access.removeRule(coordinator, scope, ruleId)", "the coordinator's own #removePolicyRule, through its static accessor"],
+  ["createTestEffectCoordinator access.policy(coordinator, scope)", "the coordinator's own #inspectPolicy, through its static accessor"],
+  ["createTestEffectCoordinator access.consent(coordinator, approver, request)", "the coordinator's own #decideConsent, through its static accessor"],
+  ["createTestEffectCoordinator access.withdraw(coordinator, caller, key)", "the coordinator's own #withdrawEffect, through its static accessor"],
 ]);
 
 /**
@@ -122,7 +127,7 @@ export const EFFECT_OVERRIDES: ReadonlyMap<string, { readonly foreign: boolean; 
  */
 export const OPERATIONAL_MUTATIONS: ReadonlyMap<string, string> = new Map([
   [
-    "#installEffects: this.#effects = PrimordialObjectFreeze({ admission, adapter, invoke: invoke as (...args: never[]) =>",
+    "#installEffects: this.#effects = PrimordialObjectFreeze({ adapter, invoke: invoke as (...args: never[]) => unknown, c",
     "installs the coordinator's Effect mode once, at test construction, before any Execution exists; configuration, not accepted state",
   ],
   [
@@ -137,6 +142,18 @@ export const OPERATIONAL_MUTATIONS: ReadonlyMap<string, string> = new Map([
     "<module>: coordinator.#inspectEffects(caller, executionId)",
     "the static accessor's delegation to #inspectEffects, whose only write is its unknown-destination refusal exit",
   ],
+]);
+
+/**
+ * K2.2b: the static accessor's calls of declared planners that run no code outside the zone. Each changes
+ * accepted state only through its own hand-over, which `control-commits.test.ts` checks as a planner; the
+ * delegation itself writes nothing. (A planner that observes caller values is foreign to the analysis and
+ * is not reported in the first place.)
+ */
+export const ACCESSOR_PLANNERS: ReadonlyMap<string, string> = new Map([
+  ["coordinator.#claimDispatch", "the host's dispatch claim (design B-01 §1.6), the planner #claimDispatch"],
+  ["coordinator.#addPolicyRule", "the host's policy addition (design B-01 §1.3), the planner #addPolicyRule"],
+  ["coordinator.#removePolicyRule", "the host's policy removal (design B-01 §1.3), the planner #removePolicyRule"],
 ]);
 
 export const getterReads = (): Set<string> =>

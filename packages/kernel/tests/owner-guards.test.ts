@@ -49,7 +49,7 @@ KernelState.prototype.apply = function (this: KernelState, plan: Plan): void {
   if (recording) recordOwn(handed, { plan: applied, state: this });
   ReflectApply(originalApply, this, [applied]);
   witnessedPlans += 1;
-  const violation = ReflectApply(postStateViolation, this, [applied.executionId]) as string | null;
+  const violation = "executionId" in applied ? (ReflectApply(postStateViolation, this, [applied.executionId]) as string | null) : null; // K2.2b: a policy change or dispatch claim names no Execution
   if (violation !== null) recordOwn(witnessed, `${applied.kind}: ${violation}`);
 };
 

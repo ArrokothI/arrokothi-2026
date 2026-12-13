@@ -8,10 +8,11 @@
  * 3. the exported declaration surface (`surface-declarations.ts`), against `surface-b.json`, which the
  *    same script generated from B's `packages/kernel/src` (a reviewer regenerates it the same way);
  * 4. construction paths: the public constructor reads only its four options, and with working Effect
- *    members added (K2.2a: an operation-contract port among them) it still refuses an Effect Outcome
- *    with the K1 message, making zero adapter or port calls;
+ *    members added (K2.2a: an operation-contract port among them; K2.2b: a stale test admission and
+ *    policy rules) it still refuses an Effect Outcome with the K1 message, making zero calls;
  * 5. the import graph: only tests import the factory, only the factory uses the installer, and neither
- *    the package entry nor the SDK reaches either.
+ *    the package entry nor the SDK reaches either. K2.2b renamed the factory module `effect-mode.ts`
+ *    (owner choice B-01, Q6) and added `admission.ts`, which the entry and the SDK do not reach either.
  */
 
 import { test } from "node:test";
@@ -22,7 +23,6 @@ import { fileURLToPath } from "node:url";
 
 import * as entry from "@arrokothi/kernel";
 import { ExecutionCoordinator } from "@arrokothi/kernel";
-import { declareTestAdmission } from "../src/test-admission.ts";
 import { declarationSurface } from "./surface-declarations.ts";
 import { accepted, recordingDriver, refused, submissionFor } from "./harness.ts";
 import { author, bytes, effect } from "./effects-kit.ts";
@@ -51,7 +51,7 @@ test("check 1: the package entry's runtime export names are B's", () => {
 });
 
 test("check 1: the package exports map reaches no internal module", async () => {
-  for (const path of ["@arrokothi/kernel/src/test-admission.ts", "@arrokothi/kernel/src/effect-dispatch.ts", "@arrokothi/kernel/src/coordinator.ts"]) {
+  for (const path of ["@arrokothi/kernel/src/effect-mode.ts", "@arrokothi/kernel/src/admission.ts", "@arrokothi/kernel/src/effect-dispatch.ts", "@arrokothi/kernel/src/coordinator.ts"]) {
     await assert.rejects(import(path), (error: { code?: string }) => error.code === "ERR_PACKAGE_PATH_NOT_EXPORTED", path);
   }
 });
@@ -86,10 +86,15 @@ test("check 4: ordinary construction reads only its four options and stays in K1
   const driver = recordingDriver();
   const decided: unknown[] = [];
   const invoked: unknown[] = [];
-  const admission = declareTestAdmission("k21.surface-probe", (view) => {
-    decided.push(view);
-    return "admit";
-  });
+  // K2.2b: the test admission no longer exists; a stale one, and policy rules, are offered and never read.
+  const admission = {
+    name: "k21.surface-probe",
+    decide: (view: unknown) => {
+      decided.push(view);
+      return "admit";
+    },
+  };
+  const rules = [{ ruleId: "allow-report", contract: "arrokothi.policy/k2.2b/1", scope: "tenant-a", kind: "allow", operation: "publish_report" }];
   const adapter = {
     invoke(request: unknown): undefined {
       invoked.push(request);
@@ -104,7 +109,7 @@ test("check 4: ordinary construction reads only its four options and stays in K1
       return { verdict: "valid", contract: "sha256-probe" };
     },
   };
-  const values: Record<string, unknown> = { driver, clock: { now: () => 0 }, admission, adapter, contracts, effects: true, effectsPerOutcome: 4, effectMode: { admission, adapter, contracts } };
+  const values: Record<string, unknown> = { driver, clock: { now: () => 0 }, admission, adapter, contracts, rules, policy: rules, effects: true, effectsPerOutcome: 4, effectMode: { admission, adapter, contracts, rules } };
   const options: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(values)) {
     Object.defineProperty(options, key, {
@@ -148,7 +153,7 @@ test("check 4: ordinary construction reads only its four options and stays in K1
   assert.equal(refusal.classification, "malformed_envelope");
   assert.match(refusal.reason, /Effect proposals are not supported before K2/);
   assert.deepEqual([decided.length, invoked.length, checked.length], [0, 0, 0]);
-  assert.equal(new Set(read).has("admission") || new Set(read).has("adapter") || new Set(read).has("effects") || new Set(read).has("contracts"), false);
+  assert.equal(["admission", "adapter", "effects", "contracts", "rules", "policy"].some((key) => new Set(read).has(key)), false);
 });
 
 /** Every TypeScript and JavaScript file under the repository's maintained code, outside node_modules. */
@@ -165,19 +170,19 @@ function sources(directory: string): string[] {
 
 test("check 5: only tests import the factory, only the factory uses the installer, and neither the entry nor the SDK reaches them", () => {
   const files = ["packages", "tests", "scripts", "examples"].flatMap((top) => sources(resolve(REPOSITORY, top)));
-  const importers = files.filter((file) => /from\s+["'][^"']*test-admission(\.ts)?["']/.test(readFileSync(file, "utf8"))).map((file) => relative(REPOSITORY, file));
+  const importers = files.filter((file) => /from\s+["'][^"']*effect-mode(\.ts)?["']/.test(readFileSync(file, "utf8"))).map((file) => relative(REPOSITORY, file));
   assert.ok(importers.length > 0);
   for (const file of importers) assert.ok(file.startsWith("packages/kernel/tests/"), `${file} imports the test factory`);
   const installers = files
     .filter((file) => !relative(REPOSITORY, file).startsWith("packages/kernel/tests/") && readFileSync(file, "utf8").includes("effectModeAccess"))
     .map((file) => relative(REPOSITORY, file))
     .sort();
-  assert.deepEqual(installers, ["packages/kernel/src/coordinator.ts", "packages/kernel/src/test-admission.ts"]);
+  assert.deepEqual(installers, ["packages/kernel/src/coordinator.ts", "packages/kernel/src/effect-mode.ts"]);
   const index = readFileSync(resolve(SOURCE, "index.ts"), "utf8");
   const statements = index.split("\n").filter((line) => /^\s*(import|export)\b|\bfrom\s+["']/.test(line)).join("\n");
   assert.ok(statements.includes("./coordinator.ts"), "the entry's import/export statements are read");
-  assert.doesNotMatch(statements, /test-admission|effect-dispatch|effectModeAccess/);
+  assert.doesNotMatch(statements, /test-admission|effect-mode|admission\.ts|effect-dispatch|effectModeAccess/);
   for (const file of files.filter((path) => relative(REPOSITORY, path).startsWith("packages/sdk/src/"))) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /test-admission|effect-dispatch|effectModeAccess|kernel\/src\//, relative(REPOSITORY, file));
+    assert.doesNotMatch(readFileSync(file, "utf8"), /test-admission|effect-mode|admission\.ts|effect-dispatch|effectModeAccess|kernel\/src\//, relative(REPOSITORY, file));
   }
 });

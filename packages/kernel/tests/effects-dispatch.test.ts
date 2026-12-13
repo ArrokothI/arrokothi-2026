@@ -3,16 +3,17 @@
  *
  * - K21-5: dispatch only from committed records; the attempt is recorded before the adapter runs;
  * - K21-6: one failed attempt disturbs nothing else, and is never retried automatically;
- * - the finite admission re-entry guard (D01-CHK-02);
+ * - the finite admission re-entry guard (D01-CHK-02), entered through the contract check since K2.2b;
  * - cross-Effect report isolation and the unknown external result, with SPARK-39195 (D01-CHK-03);
- * - owner choice 01, decisions 7 (completion), 8 (terminal fence) and 9 (no receipt).
+ * - owner choice 01, decisions 7 (completion) and 8 (terminal fence), and decision 9 as K2.2b's owner
+ *   choice B-01 decision 3 amends it: an admission takes one acceptance position and one receipt.
  */
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { effectIdOf } from "../src/effect-dispatch.ts";
-import type { ActionReport } from "../src/test-admission.ts";
+import type { ActionReport } from "../src/effect-mode.ts";
 import { accepted, refused } from "./harness.ts";
 import { author, bytes, dispatchNext, effect, effectKernel, effectsOf, kitContract, openExchange, snapshot, submit, type EffectKernel, type Open } from "./effects-kit.ts";
 
@@ -24,6 +25,13 @@ function propose(env: EffectKernel, open: Open, keys: readonly string[]): string
 
 const attempt = (env: EffectKernel, open: Open, effectId: string) => env.effects.attemptEffect({ executionId: open.executionId, effectId });
 const rowOf = (env: EffectKernel, open: Open, effectId: string) => effectsOf(env, open.executionId).attempts.find((row) => row.effectId === effectId);
+/** K2.2b: the duplicate's answer names the original attempt and carries the same receipt object. */
+const alreadyAttempted = (env: EffectKernel, open: Open, effectId: string) => {
+  const row = rowOf(env, open, effectId)!;
+  return { attempted: false, reason: "already_attempted", attemptId: row.attemptId, receipt: row.receipt };
+};
+/** K2.2b: the policy the kit's default rule admits under. */
+const KIT_POLICY = { scope: "tenant-a", version: 1, allows: ["allow-report"], attenuations: [] };
 
 describe("K21-5: dispatch reads committed records and records the attempt first", () => {
   test("the adapter, inspecting at invocation, sees its own pending attempt row", () => {
@@ -41,10 +49,21 @@ describe("K21-5: dispatch reads committed records and records the attempt first"
     const answer = attempt(env, open, e1!);
     assert.equal(answer.attempted, true);
     assert.ok(answer.attempted);
-    // K2.2a: the row carries the contract check 2 answered with.
-    assert.deepEqual(seen, [[{ attemptId: answer.attemptId, effectId: e1, ordinal: 1, admittedBy: "k21.test-admission", contract: kitContract(env), handoff: "pending", failure: null, evidence: "none" }]]);
+    // K2.2a: the row carries the contract the check answered with. K2.2b: it is the admission record.
+    assert.deepEqual(seen, [
+      [{ attemptId: answer.attemptId, effectId: e1, ordinal: 1, contract: kitContract(env), policy: KIT_POLICY, consent: null, receipt: answer.receipt, handoff: "pending", failure: null, evidence: "none" }],
+    ]);
     assert.equal(answer.handoff, "handed_off");
-    assert.deepEqual(env.spies.invoked[0], { executionId: open.executionId, effectId: e1, attemptId: answer.attemptId, operation: "publish_report", operationRevision: "2", input: { reportRef: "p0" } });
+    assert.deepEqual(env.spies.invoked[0], {
+      executionId: open.executionId,
+      effectId: e1,
+      attemptId: answer.attemptId,
+      operation: "publish_report",
+      operationRevision: "2",
+      input: { reportRef: "p0" },
+      account: null,
+      resourceVersion: null,
+    });
   });
 
   test("an Effect ID a refused proposal would have had, and a real Effect ID with another Execution, are unknown", () => {
@@ -56,7 +75,7 @@ describe("K21-5: dispatch reads committed records and records the attempt first"
     const [real] = propose(env, open, ["p1"]);
     assert.deepEqual(env.effects.attemptEffect({ executionId: other.executionId, effectId: real! }), { attempted: false, reason: "unknown_effect" });
     assert.deepEqual(env.effects.attemptEffect({ executionId: 42, effectId: real } as never), { attempted: false, reason: "unknown_effect" });
-    assert.equal(env.spies.decided.length + env.spies.invoked.length, 0);
+    assert.equal(env.spies.checked.length + env.spies.invoked.length, 0);
   });
 });
 
@@ -77,7 +96,7 @@ describe("K21-6: one failed attempt disturbs nothing else", () => {
     assert.equal(rowOf(env, open, e2!)?.handoff, "failed");
     assert.equal(rowOf(env, open, e2!)?.failure, "Action adapter failed");
     assert.equal(effectsOf(env, open.executionId).intents.length, 2);
-    assert.deepEqual(attempt(env, open, e2!), { attempted: false, reason: "already_attempted" });
+    assert.deepEqual(attempt(env, open, e2!), alreadyAttempted(env, open, e2!));
     assert.equal(env.spies.invoked.length, 2);
     assert.deepEqual(env.effects.pendingEffects(), []);
   });
@@ -119,13 +138,15 @@ describe("K21-6: one failed attempt disturbs nothing else", () => {
       attemptId: rowOf(env, open, e1!)!.attemptId,
       effectId: e1,
       ordinal: 1,
-      admittedBy: "k21.test-admission",
       contract: kitContract(env),
+      policy: KIT_POLICY,
+      consent: null,
+      receipt: rowOf(env, open, e1!)!.receipt,
       handoff: "failed",
       failure: "container lost after commit",
       evidence: "none",
     });
-    assert.deepEqual(attempt(env, open, e1!), { attempted: false, reason: "already_attempted" });
+    assert.deepEqual(attempt(env, open, e1!), alreadyAttempted(env, open, e1!));
     assert.equal(externalCommits, 1);
     assert.equal(env.spies.invoked.length, 1);
     assert.deepEqual(env.effects.pendingEffects(), []);
@@ -135,35 +156,38 @@ describe("K21-6: one failed attempt disturbs nothing else", () => {
   });
 });
 
+// K2.2b: the test hook is gone. Re-entry goes through the contract check, which runs foreign code at the
+// place the hook did (design B-01 §1.7).
 describe("design 02 § 5: the admission re-entry guard is finite", () => {
   for (const times of [1, 100]) {
-    test(`same-Effect re-entry ${times} time(s): every inner call is admission_in_progress; one row, one send`, () => {
+    test(`same-Effect re-entry ${times} time(s) from the check: every inner call is admission_in_progress; one row, one send`, () => {
       const inner: unknown[] = [];
       let open: Open | undefined;
+      let e1: string | undefined;
       const env: EffectKernel = effectKernel({
-        decide: (view) => {
-          for (let index = 0; index < times; index += 1) inner.push(env.effects.attemptEffect({ executionId: open!.executionId, effectId: view.effectId }));
-          return "admit";
+        check: (request, _spies, real) => {
+          for (let index = 0; index < times; index += 1) inner.push(env.effects.attemptEffect({ executionId: open!.executionId, effectId: e1! }));
+          return real(request);
         },
       });
       open = openExchange(env);
-      const [e1] = propose(env, open, ["p0"]);
+      [e1] = propose(env, open, ["p0"]);
       assert.equal(attempt(env, open, e1!).attempted, true);
       assert.equal(inner.length, times);
       for (const answer of inner) assert.deepEqual(answer, { attempted: false, reason: "admission_in_progress" });
-      assert.equal(env.spies.decided.length, 1);
+      assert.equal(env.spies.checked.length, 1);
       assert.equal(env.spies.invoked.length, 1);
       assert.equal(effectsOf(env, open.executionId).attempts.length, 1);
     });
   }
 
-  test("other-Effect re-entry: E2 is attempted inside E1's admission; each has one row and one send", () => {
+  test("other-Effect re-entry: E2 is attempted inside E1's check; each has one row and one send", () => {
     let open: Open | undefined;
     let ids: string[] = [];
     const env: EffectKernel = effectKernel({
-      decide: (view) => {
-        if (view.effectId === ids[0]) assert.equal(env.effects.attemptEffect({ executionId: open!.executionId, effectId: ids[1]! }).attempted, true);
-        return "admit";
+      check: (request, spies, real) => {
+        if (spies.checked.length === 1) assert.equal(env.effects.attemptEffect({ executionId: open!.executionId, effectId: ids[1]! }).attempted, true);
+        return real(request);
       },
     });
     open = openExchange(env);
@@ -173,19 +197,51 @@ describe("design 02 § 5: the admission re-entry guard is finite", () => {
     assert.equal(env.spies.invoked.length, 2);
   });
 
-  test("an admission that refuses or throws withholds with no row, and the guard is cleared", () => {
-    for (const decide of [() => "deny", () => { throw new Error("policy down"); }, () => ({ admit: true })]) {
-      let answers = 0;
-      const env = effectKernel({ decide: () => (answers++ === 0 ? decide() : "admit") });
+  test("an unusable first answer records nothing, and the guard is cleared", () => {
+    for (const unusable of [() => { throw new Error("catalog down"); }, () => null, () => ({ verdict: "maybe" })]) {
+      const env = effectKernel({ check: (request, spies, real) => (spies.checked.length === 1 ? unusable() : real(request)) });
       const open = openExchange(env);
       const [e1] = propose(env, open, ["p0"]);
-      assert.deepEqual(attempt(env, open, e1!), { attempted: false, reason: "withheld" });
+      assert.deepEqual(attempt(env, open, e1!), { attempted: false, reason: "contract_unavailable" });
       assert.deepEqual(effectsOf(env, open.executionId).attempts, []);
-      assert.equal(attempt(env, open, e1!).attempted, true, "the admission runs again: the guard was cleared");
+      assert.equal(attempt(env, open, e1!).attempted, true, "the check runs again: the guard was cleared");
     }
   });
 
-  test("an Execution ended during the admission callback gets no row and no send", () => {
+  test("a policy denial records nothing; the Effect stays pending and admits once a rule allows it", () => {
+    const env = effectKernel({ rules: [] });
+    const open = openExchange(env);
+    const [e1] = propose(env, open, ["p0"]);
+    assert.deepEqual(attempt(env, open, e1!), { attempted: false, reason: "denied", policy: "no_allow", rules: [] });
+    assert.deepEqual(effectsOf(env, open.executionId).attempts, []);
+    assert.equal(env.effects.pendingEffects().length, 1);
+    assert.equal(env.facade.addPolicyRule({ ruleId: "allow-report", contract: "arrokothi.policy/k2.2b/1", scope: "tenant-a", kind: "allow", operation: "publish_report" }).accepted, true);
+    assert.equal(attempt(env, open, e1!).attempted, true);
+  });
+
+  test("DB01-CHK-04: a port or adapter method replaced after installation is never read or called", () => {
+    const env = effectKernel();
+    const open = openExchange(env);
+    const [e1] = propose(env, open, ["p0"]);
+    const reads: string[] = [];
+    const calls: string[] = [];
+    for (const [holder, key] of [[env.contracts, "check"], [env.adapter, "invoke"]] as const) {
+      Object.defineProperty(holder, key, {
+        get() {
+          reads.push(key);
+          return () => calls.push(key);
+        },
+      });
+    }
+    const answer = attempt(env, open, e1!);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(calls, []);
+    assert.equal(answer.attempted, true);
+    assert.equal(env.spies.checked.length, 1, "the check installed at construction ran");
+    assert.equal(env.spies.invoked.length, 1, "the adapter installed at construction ran");
+  });
+
+  test("an Execution ended during the contract check gets no row and no send", () => {
     const endings: [string, (env: EffectKernel, open: Open) => void][] = [
       ["cancellation", (env, open) => accepted(env.kernel.cancelExecution(author, open.executionId))],
       ["a failing Outcome", (env, open) => accepted(submit(env, dispatchNext(env, open.executionId), { next: { step: "fail", error: { why: "x" } } }))],
@@ -193,9 +249,9 @@ describe("design 02 § 5: the admission re-entry guard is finite", () => {
     for (const [name, end] of endings) {
       let open: Open | undefined;
       const env: EffectKernel = effectKernel({
-        decide: () => {
+        check: (request, _spies, real) => {
           end(env, open!);
-          return "admit";
+          return real(request);
         },
       });
       open = openExchange(env);
@@ -219,7 +275,7 @@ describe("design 02 § 5: the admission re-entry guard is finite", () => {
     open = openExchange(env);
     const [e1] = propose(env, open, ["p0"]);
     attempt(env, open, e1!);
-    assert.deepEqual(inner, [{ attempted: false, reason: "already_attempted" }]);
+    assert.deepEqual(inner, [alreadyAttempted(env, open, e1!)]);
   });
 });
 
@@ -279,14 +335,14 @@ describe("owner choice 01, decisions 7–9", () => {
   test("decision 7: complete is refused while any intent exists, whatever its attempt", () => {
     const states: [string, (env: EffectKernel, open: Open, id: string) => void][] = [
       ["undispatched", () => undefined],
-      ["withheld", (env, open, id) => attempt(env, open, id)],
+      ["denied", (env, open, id) => attempt(env, open, id)],
       ["pending", (env, open, id) => attempt(env, open, id)],
       ["handed off", (env, open, id) => attempt(env, open, id)],
       ["failed", (env, open, id) => attempt(env, open, id)],
     ];
     for (const [name, act] of states) {
       const env = effectKernel({
-        decide: () => (name === "withheld" ? "deny" : "admit"),
+        rules: name === "denied" ? [] : undefined,
         invoke: (_request, report) => {
           if (name === "handed off") report.handedOff();
           if (name === "failed") report.failed("x");
@@ -314,7 +370,7 @@ describe("owner choice 01, decisions 7–9", () => {
     accepted(submit(env, dispatchNext(env, open.executionId), { next: { step: "fail", error: { why: "x" } } }));
     assert.equal(effectsOf(env, open.executionId).intents.length, 1);
     assert.deepEqual(attempt(env, open, e1!), { attempted: false, reason: "execution_ended" });
-    assert.equal(env.spies.decided.length, 0, "no admission call after the end");
+    assert.equal(env.spies.checked.length, 0, "no contract check after the end");
     assert.deepEqual(env.effects.pendingEffects(), []);
   });
 
@@ -330,17 +386,26 @@ describe("owner choice 01, decisions 7–9", () => {
     assert.equal(env.spies.invoked.length, 1);
   });
 
-  test("decision 9: attempts and reports mint no receipt and consume no acceptance position", () => {
+  // K2.2b: owner choice B-01 decision 3 amends decision 9. The admission rows AD-3, AD-4A/B and AD-8 of
+  // `admission-cases.json` carry the full family; this is the replaced test's own setting.
+  test("decision 9, amended: an admission takes exactly one position and receipt; reports and duplicates take none", () => {
     const positions: number[] = [];
     for (const attemptFirst of [false, true]) {
-      const env = effectKernel();
+      const env = effectKernel({ invoke: () => undefined });
       const open = openExchange(env);
       const [e1] = propose(env, open, ["p0"]);
-      const receipts = accepted(env.kernel.inspect(author, open.executionId)).receipts.length;
-      if (attemptFirst) assert.equal(attempt(env, open, e1!).attempted, true);
-      assert.equal(accepted(env.kernel.inspect(author, open.executionId)).receipts.length, receipts);
+      const receipts = accepted(env.kernel.inspect(author, open.executionId)).receipts;
+      if (attemptFirst) {
+        const answer = attempt(env, open, e1!);
+        assert.ok(answer.attempted);
+        assert.equal(answer.receipt.boundary, "effect_admission");
+        assert.equal(answer.receipt.position, 4, "after creation 1, dispatch 2 and the Outcome 3");
+        env.spies.reports[0]!.handedOff();
+        assert.deepEqual(attempt(env, open, e1!), alreadyAttempted(env, open, e1!));
+      }
+      assert.deepEqual(accepted(env.kernel.inspect(author, open.executionId)).receipts, receipts, "the admission receipt is not one of the public receipts");
       positions.push(accepted(env.kernel.submitInput(author, { destination: open.executionId, requestKey: "next", kind: "application.note", payload: bytes({ n: 1 }) })).acceptancePosition);
     }
-    assert.equal(positions[0], positions[1]);
+    assert.deepEqual(positions, [4, 5], "one position for the admission; none for the report or the duplicate");
   });
 });

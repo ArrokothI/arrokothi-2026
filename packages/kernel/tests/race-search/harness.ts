@@ -59,7 +59,7 @@ const postStateViolation = KernelState.prototype.postStateViolation;
 KernelState.prototype.apply = function (this: KernelState, plan: Plan): void {
   Reflect.apply(originalApply, this, [plan]);
   if (witnessed !== null) return;
-  const violation = Reflect.apply(postStateViolation, this, [plan.executionId]) as string | null;
+  const violation = "executionId" in plan ? (Reflect.apply(postStateViolation, this, [plan.executionId]) as string | null) : null; // K2.2b: a policy change or dispatch claim names no Execution
   if (violation !== null) witnessed = `${plan.kind}: ${violation}`;
 };
 

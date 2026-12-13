@@ -1,6 +1,11 @@
 /**
- * K2.1 Effect-mode fixtures: a coordinator from the internal test factory with a counting test admission
- * and a recording adapter, and builders for core envelopes whose value roots are canonical bytes.
+ * K2.1 Effect-mode fixtures: a coordinator from the internal test factory with a recording adapter, and
+ * builders for core envelopes whose value roots are canonical bytes.
+ *
+ * K2.2b: the test admission is gone. The kit admits through production admission instead: by default it
+ * adds one allow rule, `allow-report` (`publish_report` in `tenant-a`), and claims dispatch once. `effects`
+ * binds that owner, so a K2.1 test that admitted everything keeps calling `attemptEffect(key)`; `facade`
+ * is the factory's own facade, and `owner` the claimed owner. A test that withheld adds no rule.
  *
  * K2.2a: the factory requires an operation-contract port. The kit installs a real catalog
  * (`@arrokothi/operation-contract`) declaring the one operation K2.1's tests use, `publish_report`
@@ -13,19 +18,21 @@
 import assert from "node:assert/strict";
 
 import type { AuthenticatedCaller, ExecutionCoordinator, KernelClock, OutcomeEnvelope, SubmissionGrant } from "../src/index.ts";
+import { POLICY_CONTRACT } from "../src/admission.ts";
 import {
   createTestEffectCoordinator,
-  declareTestAdmission,
   type ActionAdapter,
   type ActionReport,
   type ActionRequest,
-  type AdmissionView,
+  type DispatchOwner,
+  type EffectAttemptAnswer,
+  type EffectKey,
   type EffectTestFacade,
   type EffectsView,
-} from "../src/test-admission.ts";
+} from "../src/effect-mode.ts";
 import { captureCanonicalBytes } from "../../sdk/src/internal/value-capture.ts";
 import { createOperationCatalog, type OperationCatalog } from "@arrokothi/operation-contract";
-import type { OperationCheckAnswer, OperationCheckRequest, OperationContractPort } from "../src/test-admission.ts";
+import type { OperationCheckAnswer, OperationCheckRequest, OperationContractPort } from "../src/effect-mode.ts";
 import { accepted, caller, recordingDriver, submissionFor, type RecordingDriver } from "./harness.ts";
 
 /** Canonical bytes of a test value; fails loudly for a value the wrapper refuses. */
@@ -41,22 +48,30 @@ export const author: AuthenticatedCaller = { ...caller("app-a"), cancelScopes: [
 export interface Spies {
   /** K2.2a: every request the operation-contract port was asked about. */
   readonly checked: OperationCheckRequest[];
-  /** Every intent view the admission was asked about. */
-  readonly decided: AdmissionView[];
   /** Every request handed to the adapter, with its capability. */
   readonly invoked: ActionRequest[];
   readonly reports: ActionReport[];
 }
 
+/** K2.2b: the factory's facade with `attemptEffect` bound to the kit's dispatch owner. */
+export type BoundEffects = Omit<EffectTestFacade, "attemptEffect"> & { attemptEffect(key: EffectKey): EffectAttemptAnswer };
+
 export interface EffectKernel {
   readonly kernel: ExecutionCoordinator;
-  readonly effects: EffectTestFacade;
+  /** K2.2b: the facade with `attemptEffect` bound to `owner`. */
+  readonly effects: BoundEffects;
+  /** K2.2b: the factory's own facade. */
+  readonly facade: EffectTestFacade;
+  /** K2.2b: the owner the kit claimed (epoch 1), or `null` when the test claims none. */
+  readonly owner: DispatchOwner | null;
   readonly driver: RecordingDriver;
   readonly spies: Spies;
   /** K2.2a: the catalog the kit's port consults (unless a test's `check` answers instead). */
   readonly catalog: OperationCatalog;
   /** K2.2a: the port object installed in the coordinator. */
   readonly contracts: OperationContractPort;
+  /** K2.2b: the adapter object installed in the coordinator. */
+  readonly adapter: ActionAdapter;
 }
 
 /** K2.2a: the operation the K2.1 tests propose, its revision and its schema (any JSON object). */
@@ -79,10 +94,24 @@ export function kitCatalog(): OperationCatalog {
   return catalog;
 }
 
+/** K2.2b: one policy rule under the binding's contract, in `tenant-a` unless `extra` says otherwise. */
+export const rule = (ruleId: string, kind: "allow" | "deny" | "attenuate", operation = KIT_OPERATION, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  ruleId,
+  contract: POLICY_CONTRACT,
+  scope: "tenant-a",
+  kind,
+  operation,
+  ...extra,
+});
+
+/** K2.2b: the kit's default rule: `publish_report` is allowed in `tenant-a`. */
+export const ALLOW_REPORT = rule("allow-report", "allow");
+
 export interface KernelOptions {
-  readonly name?: string;
-  /** The admission's answer; default `"admit"`. */
-  readonly decide?: (view: AdmissionView, spies: Spies) => unknown;
+  /** K2.2b: the rules added before the test runs; default `[ALLOW_REPORT]`. `[]` admits nothing. */
+  readonly rules?: readonly Record<string, unknown>[];
+  /** K2.2b: whether the kit claims dispatch; default `true`. */
+  readonly claim?: boolean;
   /** What the adapter does; default: report `handedOff()` at once. */
   readonly invoke?: (request: ActionRequest, report: ActionReport, spies: Spies) => void;
   readonly effectsPerOutcome?: number;
@@ -95,7 +124,7 @@ export interface KernelOptions {
 
 export function effectKernel(options: KernelOptions = {}): EffectKernel {
   const driver = recordingDriver();
-  const spies: Spies = { checked: [], decided: [], invoked: [], reports: [] };
+  const spies: Spies = { checked: [], invoked: [], reports: [] };
   const catalog = options.catalog ?? kitCatalog();
   const contracts: OperationContractPort = {
     check(request: OperationCheckRequest): OperationCheckAnswer {
@@ -103,10 +132,6 @@ export function effectKernel(options: KernelOptions = {}): EffectKernel {
       return (options.check === undefined ? catalog.check(request) : options.check(request, spies, (inner) => catalog.check(inner))) as OperationCheckAnswer;
     },
   };
-  const admission = declareTestAdmission(options.name ?? "k21.test-admission", (view) => {
-    spies.decided.push(view);
-    return options.decide === undefined ? "admit" : options.decide(view, spies);
-  });
   const adapter: ActionAdapter = {
     invoke(request: ActionRequest, report: ActionReport): undefined {
       spies.invoked.push(request);
@@ -116,9 +141,16 @@ export function effectKernel(options: KernelOptions = {}): EffectKernel {
       return undefined;
     },
   };
-  const configuration = options.effectsPerOutcome === undefined ? { admission, adapter, contracts } : { admission, adapter, contracts, effectsPerOutcome: options.effectsPerOutcome };
+  const configuration = options.effectsPerOutcome === undefined ? { adapter, contracts } : { adapter, contracts, effectsPerOutcome: options.effectsPerOutcome };
   const made = createTestEffectCoordinator({ driver, clock: options.clock ?? { now: () => 0 } }, configuration);
-  return { kernel: made.coordinator, effects: made.effects, driver, spies, catalog, contracts };
+  const facade = made.effects;
+  for (const added of options.rules ?? [ALLOW_REPORT]) {
+    const change = facade.addPolicyRule(added);
+    if (!change.accepted) assert.fail(`the kit's rule was refused: ${change.code} @${change.path}`);
+  }
+  const owner = options.claim === false ? null : facade.claimDispatch();
+  const effects: BoundEffects = { ...facade, attemptEffect: (key: EffectKey): EffectAttemptAnswer => facade.attemptEffect(owner as DispatchOwner, key) };
+  return { kernel: made.coordinator, effects, facade, owner, driver, spies, catalog, contracts, adapter };
 }
 
 export interface Open {

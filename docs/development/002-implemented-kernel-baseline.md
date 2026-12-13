@@ -41,9 +41,11 @@ Promise. The settlement lifetime is one physical delivery; the submission lifeti
 Effects: a coordinator the package entry builds refuses an Outcome proposing an Effect whole, and
 a surface a later packet owns refuses by name. K2.1 adds Effect intents, their same-Outcome binding
 and test-mode attempts only behind an internal test factory the entry does not export
-([Effect intent API](#effect-intent-api-k21-test-mode)). K2.2a adds the operation contract around that
-factory's test admission ([Operation contract](#operation-contract-k22a)); production policy, consent
-and the admission receipt are K2.2b's, and the public entry refuses Effects until K2.3. The SDK is routed through the private target package by K1.4's legacy bridge
+([Effect intent API](#effect-intent-api-k21-test-mode)). K2.2a adds the operation contract
+([Operation contract](#operation-contract-k22a)). K2.2b replaces the test admission with production
+admission: policy rules, exact consent, withdrawal, dispatch ownership and the admission receipt, with
+one contract check ([Admission](#admission-k22b)). Settlement is K2.3's, and the public entry refuses
+Effects until then. The SDK is routed through the private target package by K1.4's legacy bridge
 ([§16](#16-application-sdk-above-core)).
 
 ## Value refusal diagnostics
@@ -381,13 +383,13 @@ These are this in-process binding's choices where the architecture leaves the re
   not durable.
 - **Plans and one state owner** (COORD-REFACTOR-01; same owner): the coordinator never writes accepted
   state. It reads Executions through read-only readers and hands each decision to `KernelState`
-  (`state.ts`) as one frozen, data-only plan of a closed union (creation, input, dispatch, delivery,
-  settlement, Outcome, takeover, control, refusal) that carries the decision's records and its answer.
-  `KernelState` holds the records in private fields, is the only module that builds or changes them,
-  and applies each plan in two phases: it prepares without changing anything, then commits the arm's
-  declared statements in the order the transactions above fix. Each plan names the Execution version it
-  was formed against, bound after the method's last caller, host or Driver callback, and the owner
-  refuses a plan whose Execution has changed since; Driver delivery runs after `apply`, and each Driver
+  (`state.ts`) as one frozen, data-only member of the closed [Plan union](../../packages/kernel/src/plan.ts).
+  The state owner checks the plan's basis and prepares its records before committing the arm's writes.
+  Creation requires basis zero and an unused creation key. Changes to an existing Execution use its
+  version. A policy change uses the scope version and a dispatch claim uses the coordinator epoch,
+  so both can precede the first Execution. Admission also checks the scope version and dispatch epoch.
+  Planners bind the basis after their last callback. The owner refuses stale plans and advances
+  the affected version or epoch on commit. Driver delivery runs after `apply` and each Driver
   report forms its own settlement plan. Behaviour without engine faults is unchanged. One bounded
   exception ([owner choice 01](work/COORD-REFACTOR-01/owner-choice-01.md)): a decision or report whose
   build faults commits nothing, so a faulting `dispatch` or `submitInput` consumes no acceptance position
@@ -641,15 +643,18 @@ Each choice below is this binding's, not architecture ([rewrite-index §4](../..
 ## Effect intent API (K2.1, test mode)
 
 K2.1 implements [designs 01 and 02](work/K2.1/design-02.md) under [owner choice 01](work/K2.1/owner-choice-01.md).
-Only `createTestEffectCoordinator(options, { admission, adapter, contracts, effectsPerOutcome })` in
-`packages/kernel/src/test-admission.ts` makes an Effect-mode coordinator. `index.ts` re-exports nothing
-from it, the package `exports` map reaches only `index.ts`, and `ExecutionCoordinator` gains no method
-or option; `packages/kernel/tests/effects-surface.test.ts` pins the entry's runtime exports, the class's
-members and the exported declaration surface against base B. The admission must come from
-`declareTestAdmission(name, decide)`; it is a named **test** admission, not production admission.
+Only `createTestEffectCoordinator(options, { adapter, contracts, effectsPerOutcome })` in
+`packages/kernel/src/effect-mode.ts` (K2.2b's name for K2.1's `test-admission.ts`) makes an Effect-mode
+coordinator. `index.ts` re-exports nothing from it, the package `exports` map reaches only `index.ts`,
+and `ExecutionCoordinator` gains no method or option; `packages/kernel/tests/effects-surface.test.ts`
+pins the entry's runtime exports, the class's members and the exported declaration surface against
+base B. K2.2b removed the test admission (`declareTestAdmission`, its brand and the row's `admittedBy`).
+Any `admission` descriptor on the configuration or its host prototypes below the built-in roots
+causes a `RangeError`, including a data property set to `undefined`. No getter is needed.
 
-- **Proposals.** `effects` holds `{ proposalKey, family, operation, operationRevision, input }`. Only
-  `family: "operation"` is captured; `human_input`, `child` and `message` are refused by name
+- **Proposals.** `effects` holds `{ proposalKey, family, operation, operationRevision, input }`, and
+  (K2.2b) the optional identity-text members `account` and `resourceVersion` ([Admission](#admission-k22b)
+  gives their identity encoding). Only `family: "operation"` is captured; `human_input`, `child` and `message` are refused by name
   (`effect_family_unsupported`). Keys are unique per Outcome, `input` is one canonical-bytes root,
   and the count is bounded by `effectsPerOutcome` (default 256, `capacity_exhausted`). A `complete`
   or `fail` proposing Effects is refused (`terminal_step_proposes_effects`; `fail` by owner decision 8).
@@ -663,23 +668,22 @@ members and the exported declaration surface against base B. The admission must 
   `EffectBinding { generation, dependencyIndex, proposalKey, effectId }`. It is not a result-Event
   correlation or a W-1 selector; K2.3 may replace it.
 - **Facade.** `inspectEffects(caller, executionId)` (scoped like `inspect`) returns intents, bindings,
-  attempts and (K2.2a) validation refusals. `pendingEffects()` and `attemptEffect({ executionId, effectId })`
-  are host entries. An Effect is attemptable when its Outcome resolved its exchange, its Execution is not
-  terminal and it has neither an attempt nor a refusal; answers, in order: `unknown_effect`,
-  `execution_ended`, `not_committed`, `already_attempted`, `refused` (K2.2a), `admission_in_progress`
-  (same-Effect re-entry of a foreign call), then K2.2a's contract checks around the test admission
-  ([Operation contract](#operation-contract-k22a)): `contract_unavailable`, `refused`, `withheld`
-  (anything but exactly `"admit"`, or a throw), else the attempt.
+  attempts, (K2.2a) validation refusals and (K2.2b) consent decisions and withdrawals.
+  `pendingEffects()` and `attemptEffect(owner, { executionId, effectId })` are host entries; K2.2b's
+  other entries and the answer order of `attemptEffect` are in [Admission](#admission-k22b). An Effect is
+  pending when its Outcome resolved its exchange, its Execution is not terminal and it has no attempt,
+  refusal or withdrawal.
 - **Attempts.** `effect-attempt-` + `packIdentity([effectId, "1"])`, recorded before the adapter runs,
   one per Effect, never retried. The adapter's `invoke(request, report)` returns `undefined`; the first
-  report on that exact row wins and a throw is `failed`. Rows carry `admittedBy`, `contract` (K2.2a),
-  `handoff` (operational only), `failure` and `evidence: "none"`; no receipt and no acceptance position
+  report on that exact row wins and a throw is `failed`. The request carries the intent's `account` and
+  `resourceVersion` exactly. K2.2b makes the row the admission record, with its receipt
+  ([Admission](#admission-k22b)); `handoff` stays operational only, and `evidence` stays `"none"`
   ([017](017-known-limitations.md) L-49).
 - **Completion.** In Effect mode `complete` is refused while any intent exists
   (`completion_obligations_outstanding`); intents survive `fail` and cancellation.
-- **Dispatcher concept (Q-A, working answer).** No separate concept: a host-pumped facade method plus
-  exact attempt ownership. The `OPEN(unassigned)` marker in `concepts/actions.md` stays; dispatch-epoch
-  ordering is K2.2b's and persistence K3's.
+- **Dispatch.** Host-pumped and synchronous. K2.2b defines action-dispatch ownership in
+  [Admission](../../mental-model/concepts/actions.md#admission-and-physical-action-attempt) and records
+  this binding's domain and representation below ([Admission](#admission-k22b)); persistence is K3's.
 
 ## Operation contract (K2.2a)
 
@@ -768,13 +772,14 @@ same strict parser and answers `valid` or `invalid_input` with one issue.
 
 **Admission (Kernel).** `packages/kernel/src/operation-port.ts` (internal) defines the synchronous,
 verdict-only `OperationContractPort`, required by `createTestEffectCoordinator`; `check` is read once at
-installation. After the K2.1 answers and `refused`, `attemptEffect` calls contract check 1, then the
-test admission, then contract check 2, under the per-Effect guard. An unusable answer (a throw, a Proxy,
-an accessor, an unknown verdict, a non-text contract, more than 8 issues or one over 512 scalar values)
-is `contract_unavailable` and records nothing; so is a check 2 `valid` with another contract. A refusal
-verdict is recorded once, after the K1.2-DEC-19 re-check, as `{ effectId, verdict, contract, issues }`:
-permanent, never attempted, not pending, with no receipt or acceptance position (017 L-49). A valid
-answer records the attempt with check 2's contract. The adapter still receives the intent's own input.
+installation. `attemptEffect` calls the port once per attempt, under the per-Effect guard (K2.2b dropped
+K2.2a's second check with the test admission, owner choice B-01 Q4: nothing foreign runs between the
+check's answer and the commit). An unusable answer (a throw, a Proxy, an accessor, an unknown verdict, a
+non-text contract, more than 8 issues or one over 512 scalar values) is `contract_unavailable` and
+records nothing. A refusal verdict is recorded once, after the K1.2-DEC-19 re-check, as
+`{ effectId, verdict, contract, issues }`: permanent, never attempted, not pending, with no receipt or
+acceptance position (017 L-49). A `valid` answer's contract is the one the admission commit records and
+consent is keyed by ([Admission](#admission-k22b)). The adapter still receives the intent's own input.
 
 **Producers.** `@arrokothi/operation-contract/stock`'s `stockSchema(objectSchema)` projects a core
 `ObjectSchema` to bytes through two SDK captures, carrying values verbatim and sorting `required` by
@@ -782,6 +787,167 @@ UTF-16 code units; it no longer claims to equal core's `toJsonSchema`. `@arrokot
 `mcpToolSchemas(client, bindings)` accepts only the `2026-07-28` era, makes one validated `tools/list`
 request (a cursor is `listing_paginated`), refuses a bound Tool's output schema, and returns each
 binding's original `inputSchema` bytes with a content revision, or one refusal and none.
+
+## Admission (K2.2b)
+
+K2.2b implements [design B-01](work/K2.2/design-b-01.md) under [owner choice B-01](work/K2.2/owner-choice-b-01.md)
+and design check B-01's required changes. Everything here sits behind the internal factory
+([Effect intent API](#effect-intent-api-k21-test-mode)). `index.ts`, the package `exports`,
+`ExecutionCoordinator`'s members, `AuthenticatedCaller`, `Receipt` and `ReceiptBoundary` are unchanged,
+and the public entry and the SDK still refuse Effects. `packages/kernel/src/admission.ts` holds the rule
+type, its validation and the decision; it imports only Kernel modules, and no policy port exists.
+
+**Accepted facts.** Each is a plan the state owner applies:
+- a policy ledger per authority scope, `{ version, rules }`, changed only by the host entries
+  `addPolicyRule` and `removePolicyRule` (`policy_change`). Its version advances by one per accepted
+  change in that scope only, so no scope's version reveals another's activity;
+- consent decisions and withdrawals, in the Execution record (`consent_decision`, `action_withdrawal`).
+  Each takes the Execution's next acceptance position and mints no receipt;
+- the coordinator's dispatch fence `{ epoch, owner }`, replaced whole by `claimDispatch`
+  (`dispatch_claim`);
+- the admission: the attempt row of `action_attempt`, with an `effect_admission` receipt.
+
+**`attemptEffect(owner, key)`, in order.**
+1. The key is observed once, own fields only (foreign point K).
+2. `stale_dispatcher` unless `owner` is the current dispatch owner.
+3. `unknown_effect`, `execution_ended`, `not_committed`, `already_attempted` (with the original attempt
+   ID and the same receipt object), `refused` (from the validation record), `withdrawn`, then
+   `admission_in_progress`.
+4. The one contract check (foreign point C): `contract_unavailable`, or K2.2a's recorded refusal.
+5. The commit, with no foreign code in it: steps 2 and 3 again (K1.2-DEC-19), then the policy decision
+   over the scope's ledger as it now stands (`denied { policy, rules }`), then, when an attenuation
+   requires it, the consent for (Effect ID, the check's contract): `consent_required { contract }` or
+   `consent_denied { position }`. These answers record nothing. Otherwise the admission row and its
+   receipt are applied.
+6. The adapter's `invoke` (foreign point I), from that one call site.
+
+**Rules and the decision.** One policy contract, `arrokothi.policy/k2.2b/1`; a rule naming another is
+refused when added (`unknown_policy_contract`), so allows of two contracts never meet. A rule is
+`{ ruleId, contract, scope, kind, operation, accounts?, revisions?, consent? }`. `kind` is `allow`,
+`deny` or `attenuate`. On an allow or a deny, `accounts` narrows what the rule matches; on an
+attenuation it lists the accounts a request must name. `revisions` and `consent: "required"` belong to
+attenuations only, and an attenuation needs at least one constraint. Rules are read from own data
+members of a non-Proxy object and kept as frozen copies, with lists of distinct identity text stored
+sorted. The refusal codes are `unsupported_form`, `accessor_member`, `unknown_member`, `missing_member`,
+`invalid_text`, `invalid_kind`, `invalid_list`, `invalid_consent`, `misplaced_constraint`,
+`no_constraint` and `unknown_policy_contract`, each with the member's path. An identical re-add answers
+`changed: false` at the same version; other content under the same ID is `rule_conflict`; removing an
+unknown ID is `unknown_rule`. The decision, for the intent's operation, revision and account: a
+matching deny is `denied deny`; else no matching allow is `denied no_allow`; else any attenuation the
+request fails is `denied attenuation`; else it is permitted, citing every matching allow and every
+attenuation, and requiring consent if one of them does. A request with no account is in no list. The
+answer is a function of the rule set, never of insertion order, and the cited IDs are sorted by UTF-16
+code units. `inspectPolicy(scope)` returns the version and the rules sorted by ID.
+
+**Consent.** `decideConsent(approver, { executionId, effectId, contract, decision })`. The internal
+`Approver` adds `approveScopes`, read through `hostMember`, to `AuthenticatedCaller`. Answers, in order:
+- the unknown-destination refusal, identical to a missing Execution's;
+- `unknown_effect`, `not_authorized` (visibility without the approve power), `malformed_request`;
+- a repeat for the (Effect ID, contract) pair returns the original record, the same object, whatever its
+  decision. The first decision is final, so a denial cannot later become an approval;
+- `execution_ended`, `not_committed`, `refused`, `withdrawn`, `already_attempted`, recording nothing.
+
+The record names the approver's namespace and copies the operation, revision, account, resource version
+and input of the Effect. One yes covers one Effect: an Effect with other arguments, revision, account or
+resource version is another Effect. The Kernel binds only the decision it is sent, for the contract it
+names. Trusted approval ingress validates the exact request first: an attempt whose check answered
+`valid` names that contract in `consent_required`. The Kernel does not prove what a person saw. After an
+approval, the next attempt calls the port again.
+
+**Withdrawal.** `withdrawEffect(caller, { executionId, effectId })` needs visibility and the cancel power
+(`cancelScopes`). Answers, in order: the unknown-destination refusal; `unknown_effect`;
+`not_authorized`. A repeat returns the original withdrawal. If admission won, the answer is
+`may_have_acted` with the original attempt ID and receipt even after termination. This writes nothing
+([owner choice B-02](work/K2.2/owner-choice-b-02.md), decision 2). With neither record, check
+`execution_ended`, `not_committed`, then `refused`. Otherwise the withdrawal is permanent and removes
+the Effect from pending work. A live attempt under current ownership then answers `withdrawn`.
+Ordinary input, such as a correction message, withdraws nothing.
+
+Both controls finish reading the caller's powers and namespace before binding the Execution version
+and checking repeats and eligibility. A nested decision during attribution therefore counts first.
+
+**Dispatch ownership.** This binding's answer to the
+[`OPEN(implementation)` marker](../../mental-model/concepts/actions.md#admission-and-physical-action-attempt):
+- one dispatch domain per coordinator;
+- the fence is `{ epoch, owner }`, with `epoch` 0 and no owner before the first claim;
+- `claimDispatch()` advances the epoch by one and returns a fresh frozen `DispatchOwner`, compared by
+  object identity. Only it supersedes an owner.
+
+The owner is checked at entry and at the commit. The plan names `dispatchEpoch`, and the apply arm
+writes nothing unless that epoch is current. The fence is in-memory and independent of the writer epoch
+(017).
+
+**The record and the receipt.** The admission row is `{ attemptId, effectId, ordinal: 1, contract,
+dispatchEpoch, policy: { scope, version, allows, attenuations }, consent: { position } | null, receipt,
+handoff, failure, evidence: "none" }`. `dispatchEpoch` is host-only; it is not in the view. The receipt is
+an internal `AdmissionReceipt` `{ boundary: "effect_admission", token: "adm:<executionId>:<position>",
+position }`, minted only by `mintAdmissionReceipt`. It stays on the attempt in `inspectEffects`.
+The public `ExecutionView.receipts` lists only public boundaries.
+
+The apply arm re-asserts each check and writes nothing if one fails:
+- the Execution is not terminal and the intent is committed;
+- there is no attempt, refusal or withdrawal;
+- the epoch is current, and the scope's version equals `policy.version`;
+- a cited consent is this Effect's approval under this contract, at that position;
+- the receipt takes the next position.
+
+K2.1's decision 9 is amended (owner choice B-01, decision 3): an admission takes exactly one acceptance
+position and one receipt, after the Outcome and any consent decision, and before later input. Adapter
+reports and duplicate attempts take none, and K2.2a's validation refusal keeps neither.
+
+**The coordinates' identity encoding (DB01-CHK-01).** Base B's four-field Effect packing in
+`captureOutcome` is unchanged. Only when some Effect names an `account` or a `resourceVersion` is one more
+part appended to the Outcome identity: `effect-coordinates`, then for each Effect its index and, for each
+coordinate, a tag (`absent` or `present`) and its text. An Outcome naming neither therefore packs
+byte-identically to base B. The SHA-256 of six such identities is pinned (manifest rows `CI-B.*`), and no
+K0, K0-candidate, K1 or K2.1 identity fixture changed. An own coordinate must yield identity text on its
+single read. A supplied `undefined` is malformed. Absence differs from every text, including empty
+text. Each coordinate stays with its own Effect. Changed coordinates under an accepted Activation
+are a `duplicate_conflict`. The values are stored and forwarded exactly; the operation schema and its
+contract still cover `input` only.
+
+**Work bound.** Count Kernel operations with expected map lookup and amortized array append
+(017 L-06). Exclude foreign work in getters, the port (L-51) and the adapter, including nested calls,
+which count separately. Use the largest sizes reached during the call.
+
+- H accepted Outcomes, including those with zero Effects, N intents, A attempts, F validation
+  refusals, W withdrawals, C consent decisions and B wait bindings per Execution.
+- D active contract-check guard frames across the coordinator, including other Executions.
+- R rules in the scope with at most a accounts and v revisions per rule, including the proposed
+  list sizes when adding. K counts own keys enumerated on a supplied rule, even if malformed.
+- S counts caller visibility and power entries scanned plus host prototype steps.
+- L is at least one and covers the longest text examined or built in UTF-16 code units, including
+  supplied keys, diagnostics before rejection, rules, contract text, packed guard keys and derived IDs.
+  A trusted namespace has no semantic length cap. Engine allocation limits still apply.
+
+Each `intentOf` first visits H Outcomes and copies N intent references before searching them.
+A successful attempt collects five times across entry, request construction, recheck, decision
+and apply. At fixed N = 1, adding 0, 16 or 64 empty Outcomes gives 5, 85 or 325 visits.
+The guard compares up to D keys. The decision scans the rules and lists, then insertion-sorts
+the cited IDs. Reading a port answer includes validating up to eight issues, each limited to
+512 scalars on success. The upper bounds include work when lists are empty.
+
+| Entry | Kernel work |
+|---|---|
+| `attemptEffect` | O(H + (1 + N + A + F + W + C + D + R·(1 + a + v) + R²)·L) |
+| `decideConsent`, `withdrawEffect` | O(H + (1 + S + N + A + F + W + C)·L) |
+| `pendingEffects` | O(1) plus O(H + (1 + N·(1 + A + F + W))·L) per Execution, including listing and lookup |
+| `inspectEffects` | O(H + (1 + S + N + B + A + F + W + C)·L) |
+| `addPolicyRule` | O((1 + K + a² + v² + R·(1 + a + v))·L) |
+| `removePolicyRule`, `inspectPolicy` | O((1 + R)·L) and O((1 + R²)·L) respectively |
+| `claimDispatch` | O(1) |
+
+Trusted policy administration controls rule sizes. Accepted-value limits and `effectsPerOutcome`
+constrain Runtime proposals per Outcome. They confer no policy authority and cap neither retained
+history nor coordinator nesting. There is no index for intents, fuel limit or timing guarantee (L-58).
+
+**Entries.** Host entries, with no caller: `pendingEffects`, `attemptEffect`, `claimDispatch`,
+`addPolicyRule`, `removePolicyRule` and `inspectPolicy`. Caller entries: `inspectEffects`, `decideConsent`
+and `withdrawEffect`.
+
+**Tests.** The committed case manifest `packages/kernel/tests/admission-cases.json` (220 rows) runs
+through five runners, `admission-{matrix,policy,consent,record,ablation}.test.ts`, each closed by an
+executed-set guard. The fault sweep adds eleven K2.2b scenarios, judged by their complete decisions.
 
 ## 1. Execution and Harness
 

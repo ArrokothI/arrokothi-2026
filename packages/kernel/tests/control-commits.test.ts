@@ -16,8 +16,8 @@
  * - **Planners** (the coordinator methods that form plans): before the hand-over to the owner nothing
  *   that can reach accepted state changes — module bindings and getter-mediated changes included —
  *   except a refusal exit; the hand-over hands over and returns values built before it; every plan's
- *   basis is bound as the first read of accepted state after the planner's last callback, with no
- *   callback after it before the hand-over. Every refusal ends the request.
+ *   basis is the first accepted-state read after the last modeled callback before hand-over.
+ *   This misses required host reads like `namespace` (CS-NS-*). Every refusal ends the request.
  * - **Owner arms** (`KernelState`'s `#apply<Kind>`): a prepare phase that changes nothing, then exactly
  *   the declared commit statements, in order, each naming the plan field it commits (`COMMITS`).
  * - **Successor arms** (K1.3, design 03 revised for D03-CHK-01): each arm that changes a governed field
@@ -85,7 +85,7 @@ const PLANNERS: readonly (readonly [string, PlannerShape])[] = [
   ["#refuseLosing", "suffix"],
   ["#refusal", "suffix"],
   ["#deliver", "delivery"],
-  ["settle", "final"], ["#recordAttempt", "suffix"], ["reportAttempt", "final"], ["#recordRefusal", "suffix"], // K2.1: an attempt's record and its first report; K2.2a: a validation refusal's record
+  ["settle", "final"], ["#recordAttempt", "suffix"], ["reportAttempt", "final"], ["#recordRefusal", "suffix"], ["#claimDispatch", "suffix"], ["#addPolicyRule", "suffix"], ["#removePolicyRule", "suffix"], ["#decideConsent", "suffix"], ["#withdrawEffect", "suffix"], // K2.1: an attempt's record and its first report; K2.2a: a validation refusal's record; K2.2b: the dispatch claim, policy changes, consent and withdrawal
 ];
 
 /** Each plan kind's owner arm. */
@@ -102,7 +102,7 @@ const ARMS: Readonly<Record<string, string>> = {
   expiry: "#applyExpiry",
   timer_discard: "#applyTimerDiscard",
   cancellation: "#applyCancellation",
-  losing_outcome: "#applyLosingOutcome", action_attempt: "#applyActionAttempt", action_report: "#applyActionReport", action_refusal: "#applyActionRefusal",
+  losing_outcome: "#applyLosingOutcome", action_attempt: "#applyActionAttempt", action_report: "#applyActionReport", action_refusal: "#applyActionRefusal", policy_change: "#applyPolicyChange", consent_decision: "#applyConsentDecision", action_withdrawal: "#applyActionWithdrawal", dispatch_claim: "#applyDispatchClaim",
 };
 
 const CREATED = "{authorityContext+basis+creationIdentity+creationRequestId+definitionRevision+executionDeadline+executionId+initial+progressCodec+receipt+runtimeContractRevision+scope}";
@@ -189,7 +189,7 @@ const COMMITS: Readonly<Record<string, readonly string[]>> = {
     "write activation ← next.activation",
     "write state ← next.state",
   ],
-  "#applyLosingOutcome": ["write version ← basis", "append refusals ← refusal", "write nextRefusalPosition ← refusal", "insert losingIndex ← losing"], "#applyActionAttempt": ["write version ← basis", "append actionAttempts ← {admittedBy+attemptId+contract+effectId+ordinal}"], "#applyActionReport": ["write version ← basis", "write handoff ← handoff", "write failure ← failure"], "#applyActionRefusal": ["write version ← basis", "append actionRefusals ← {contract+effectId+issues+verdict}"],
+  "#applyLosingOutcome": ["write version ← basis", "append refusals ← refusal", "write nextRefusalPosition ← refusal", "insert losingIndex ← losing"], "#applyActionAttempt": ["write version ← basis", "append actionAttempts ← {attemptId+consent+contract+dispatchEpoch+effectId+ordinal+policy+receipt}", "write nextAcceptancePosition ← receipt"], "#applyActionReport": ["write version ← basis", "write handoff ← handoff", "write failure ← failure"], "#applyActionRefusal": ["write version ← basis", "append actionRefusals ← {contract+effectId+issues+verdict}"], "#applyPolicyChange": ["insert #policies ← {basis+rules}"], "#applyConsentDecision": ["write version ← basis", "append consents ← consent", "write nextAcceptancePosition ← consent"], "#applyActionWithdrawal": ["write version ← basis", "append withdrawals ← withdrawal", "write nextAcceptancePosition ← withdrawal"], "#applyDispatchClaim": ["write #dispatch ← {owner}"],
 };
 
 /**
@@ -204,7 +204,7 @@ const ARM_WRITERS: Readonly<Record<string, readonly string[]>> = {
   refusals: ["#applyLosingOutcome", "#applyRefusal"],
   nextRefusalPosition: ["#applyLosingOutcome", "#applyRefusal"],
   receipts: ["#applyDispatch", "#applyInput", "#applyOutcome", "#applyTakeover"],
-  nextAcceptancePosition: ["#applyCancellation", "#applyDispatch", "#applyExpiry", "#applyInput", "#applyOutcome", "#applyTakeover"],
+  nextAcceptancePosition: ["#applyActionAttempt", "#applyActionWithdrawal", "#applyCancellation", "#applyConsentDecision", "#applyDispatch", "#applyExpiry", "#applyInput", "#applyOutcome", "#applyTakeover"],
   activationsMinted: ["#applyDispatch"],
   state: ["#applyCancellation", "#applyDispatch", "#applyExpiry", "#applyInput", "#applyOutcome"],
   activation: ["#applyCancellation", "#applyDispatch", "#applyOutcome", "#applyTakeover"],
@@ -222,7 +222,7 @@ const ARM_WRITERS: Readonly<Record<string, readonly string[]>> = {
   receipt: ["#applyTakeover"],
   deliveries: ["#applyDelivery"],
   status: ["#applySettlement"],
-  failure: ["#applyActionReport", "#applySettlement"], actionAttempts: ["#applyActionAttempt"], handoff: ["#applyActionReport"], actionRefusals: ["#applyActionRefusal"],
+  failure: ["#applyActionReport", "#applySettlement"], actionAttempts: ["#applyActionAttempt"], handoff: ["#applyActionReport"], actionRefusals: ["#applyActionRefusal"], consents: ["#applyConsentDecision"], withdrawals: ["#applyActionWithdrawal"], "#policies": ["#applyPolicyChange"], "#dispatch": ["#applyDispatchClaim"],
   registrations: ["#applyOutcome"],
   wait: ["#applyCancellation", "#applyExpiry", "#applyInput", "#applyOutcome"],
   readiness: ["#applyCancellation", "#applyDispatch", "#applyExpiry", "#applyInput", "#applyOutcome"],
@@ -231,7 +231,7 @@ const ARM_WRITERS: Readonly<Record<string, readonly string[]>> = {
   cancellation: ["#applyCancellation"],
   losingIndex: ["#applyLosingOutcome"],
   version: [
-    "#applyActionAttempt", "#applyActionRefusal", "#applyActionReport", "#applyCancellation",
+    "#applyActionAttempt", "#applyActionRefusal", "#applyActionReport", "#applyActionWithdrawal", "#applyCancellation", "#applyConsentDecision",
     "#applyControl",
     "#applyDelivery",
     "#applyDispatch",
@@ -304,7 +304,7 @@ function recordFields(zone: Zone): Map<string, string | undefined> {
       fields.set(member.name.getText(), element);
     }
   });
-  for (const field of ["#executions", "#byCreationRequestId"]) fields.set(field, undefined);
+  for (const field of ["#executions", "#byCreationRequestId", "#policies", "#dispatch"]) fields.set(field, undefined); // K2.2b: the policy ledgers and the dispatch fence
   return fields;
 }
 

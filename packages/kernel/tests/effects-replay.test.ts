@@ -17,13 +17,13 @@ test("K21-4: an exact replay after one attempt changes nothing", () => {
   const key = env.effects.pendingEffects()[0]!;
   assert.equal(env.effects.attemptEffect(key).attempted, true);
   const before = snapshot(env, open.executionId);
-  const calls = [env.spies.decided.length, env.spies.invoked.length];
+  const calls = [env.spies.checked.length, env.spies.invoked.length];
 
   const replay = accepted(submit(env, open, parts));
   assert.equal(replay.replayed, true);
   assert.equal(replay.receipt, first.receipt, "the original receipt object");
   assert.deepEqual(snapshot(env, open.executionId), before);
-  assert.deepEqual([env.spies.decided.length, env.spies.invoked.length], calls);
+  assert.deepEqual([env.spies.checked.length, env.spies.invoked.length], calls);
 
   const conflict = refused(submit(env, open, { effects: [effect("p0"), effect("p1", { input: bytes({ reportRef: "changed" }) })] }));
   assert.equal(conflict.classification, "duplicate_conflict");

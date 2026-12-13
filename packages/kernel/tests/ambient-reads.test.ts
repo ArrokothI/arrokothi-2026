@@ -141,7 +141,7 @@ describe("correction DEC-8: every access that could reach a member its object do
     for (const source of zone.program.getSourceFiles()) {
       if (!zone.files.includes(source.fileName)) continue;
       const visit = (node: ts.Node): void => {
-        if (ts.isCallExpression(node) && node.expression.getText() === "hostMember" && node.arguments.length === 2) {
+        if (ts.isCallExpression(node) && node.expression.getText() === "hostMember") {
           const [holder, name] = node.arguments as unknown as [ts.Expression, ts.Expression];
           assert.ok(ts.isStringLiteral(name), `${ownerName(node)}: hostMember takes a literal key`);
           const member = checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(holder)), name.text);
@@ -157,8 +157,8 @@ describe("correction DEC-8: every access that could reach a member its object do
       "constructor clock",
       "constructor emissionsPerOutcome",
       "constructor mailboxCapacity",
-      "createTestEffectCoordinator effectsPerOutcome", "isClock now",
-      "mayCancelScope cancelScopes",
+      "createTestEffectCoordinator admission", "createTestEffectCoordinator effectsPerOutcome", "isClock now",
+      "mayApproveScope approveScopes", "mayCancelScope cancelScopes",
       "mayControlScope controlScopes",
       "readClock now",
       "requestTakeover isSafeToReplace",

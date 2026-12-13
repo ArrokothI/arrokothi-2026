@@ -8,10 +8,10 @@
  * operation, the answer the operation returns. The answer is a fresh container the caller receives, so it
  * is the one member left unfrozen; the owner never reads it and never retains it.
  *
- * Each plan names the Execution it changes and the version of that Execution it was formed against
- * (`basis`). The owner refuses a plan whose Execution has changed since, so a plan cannot be applied to
- * state it was not decided on. The coordinator forms its plans after its last callback (caller accessor,
- * host member or Driver callback) and applies them before the next one.
+ * The basis is the Execution version for an existing Execution, zero with a free key for creation,
+ * the scope version for a policy change or the dispatch epoch for a claim. The owner rejects stale
+ * bases. The coordinator forms its plans after its last callback (caller accessor, host member or
+ * Driver callback) and applies them before the next one.
  *
  * This module cannot name the owner's mutable records (`state-records.ts`): a plan type therefore cannot
  * hold one. It also holds the hold helpers that both the coordinator's answers and the owner's inspection
@@ -19,7 +19,8 @@
  */
 
 import type { Activation, SubmissionGrant } from "./driver.ts";
-import type { ActionAttemptId, EffectBinding, EffectId, EffectIntentRecord } from "./effect-dispatch.ts";
+import type { PolicyRule } from "./admission.ts";
+import type { ActionAttemptId, AdmissionReceipt, AttemptPolicy, ConsentRecord, DispatchOwner, EffectBinding, EffectId, EffectIntentRecord, WithdrawalRecord } from "./effect-dispatch.ts";
 import type { CreationRequestId, InputId, Receipt } from "./identity.ts";
 import type {
   CancellationView,
@@ -523,8 +524,8 @@ export interface LosingOutcomePlan {
 }
 
 /**
- * K2.1: one physical attempt of a committed intent, admitted by the test admission and recorded before
- * the adapter is invoked. It consumes no acceptance position and mints no receipt (owner choice 01, decision 9).
+ * One admission of a committed intent before invocation. The row takes one acceptance position
+ * and one internal receipt (K2.2b owner choice B-01, decision 3). Reports and duplicates take neither.
  */
 export interface ActionAttemptPlan {
   readonly kind: "action_attempt";
@@ -533,9 +534,50 @@ export interface ActionAttemptPlan {
   readonly attemptId: ActionAttemptId;
   readonly effectId: EffectId;
   readonly ordinal: number;
-  readonly admittedBy: string;
-  /** K2.2a: the contract check 2 answered `valid` with. */
+  /** K2.2a: the contract the check answered `valid` with. */
   readonly contract: string;
+  /** K2.2b: the dispatch epoch the commit checked; the arm refuses the plan unless it is current. */
+  readonly dispatchEpoch: number;
+  /** K2.2b: the scope's policy version and the rule IDs the commit read; the arm asserts the version. */
+  readonly policy: AttemptPolicy;
+  /** K2.2b: the approval the commit used; the arm asserts it is that Effect's approval under `contract`. */
+  readonly consent: { readonly position: number } | null;
+  /** K2.2b: the admission receipt; the arm asserts its position is the Execution's next. */
+  readonly receipt: AdmissionReceipt;
+}
+
+/**
+ * K2.2b: one accepted change to an authority scope's policy ledger: the scope's next rule list, formed
+ * against the version it names. Host administration; it names no Execution.
+ */
+export interface PolicyChangePlan {
+  readonly kind: "policy_change";
+  readonly scope: string;
+  readonly basis: number;
+  readonly rules: readonly PolicyRule[];
+}
+
+/** K2.2b: one consent decision, at the Execution's next acceptance position. No receipt. */
+export interface ConsentDecisionPlan {
+  readonly kind: "consent_decision";
+  readonly executionId: string;
+  readonly basis: number;
+  readonly consent: ConsentRecord;
+}
+
+/** K2.2b: one withdrawal of a pending Effect, at the Execution's next acceptance position. No receipt. */
+export interface ActionWithdrawalPlan {
+  readonly kind: "action_withdrawal";
+  readonly executionId: string;
+  readonly basis: number;
+  readonly withdrawal: WithdrawalRecord;
+}
+
+/** K2.2b: one dispatch claim: the epoch advances from `basis` and `owner` becomes the only current owner. */
+export interface DispatchClaimPlan {
+  readonly kind: "dispatch_claim";
+  readonly basis: number;
+  readonly owner: DispatchOwner;
 }
 
 /**
@@ -604,7 +646,11 @@ export type Plan =
   | LosingOutcomePlan
   | ActionAttemptPlan
   | ActionReportPlan
-  | ActionRefusalPlan;
+  | ActionRefusalPlan
+  | PolicyChangePlan
+  | ConsentDecisionPlan
+  | ActionWithdrawalPlan
+  | DispatchClaimPlan;
 
 type AssertTrue<T extends true> = T;
 /** Compile-time proof that no plan variant holds a function anywhere (CR1-1). */

@@ -38,12 +38,12 @@
  * - `cancelExecution`: one cancellation decision, shared with the Execution deadline's expiry, then a
  *   request to the Driver.
  *
- * K2.1 adds Effect intents, only for a coordinator the internal test factory (`test-admission.ts`)
+ * K2.1 adds Effect intents, only for a coordinator the internal test factory (`effect-mode.ts`)
  * switches into Effect mode; every coordinator the public entry builds stays in K1 mode and refuses an
  * Effect whole, as before. In Effect mode an accepted Outcome's intents and their provisional wait
  * bindings are retained in its replay record, so the commit's one replay-index insert installs them; a
- * host-pumped dispatcher on the internal facade attempts a committed intent once, behind the named test
- * admission, recording the attempt before the adapter runs (designs 01 and 02 of `work/K2.1/`).
+ * host-pumped dispatcher on the internal facade attempts a committed intent once, under current dispatch ownership,
+ * policy and consent, recording admission and its receipt before the adapter runs (K2.2b).
  *
  * ## What this coordinator is not
  *
@@ -98,30 +98,38 @@
   * This class decides; it never writes accepted state. Every Execution record lives in `KernelState`
   * (`state.ts`), which this class reads through read-only readers and changes only by handing it one
   * plan (`plan.ts`) per decision: the decision's records and its answer, all built before `apply` runs.
-  * A refusal that names a visible Execution is a plan too. Each plan names the Execution version it was
-  * formed against, bound after the method's last caller, host or Driver callback, and the owner refuses a
-  * plan whose Execution has changed since. Driver delivery runs after `apply`; a Driver report forms and
+  * A refusal that names a visible Execution is a plan too. Existing Executions use their version.
+  * Creation checks an unused key, policy changes use the scope version and dispatch claims use the epoch.
+  * The owner rejects stale bases. Driver delivery runs after `apply` and a Driver report forms and
   * applies its own plan. The rules above about building before applying are therefore the owner's
   * commit order, and a decision whose build faults commits nothing (owner choice 01).
   */
 
 import type { Activation, ActivationEvent, CancellationRequest, DeliverySettlement, ExecutionDriver, SubmissionGrant } from "./driver.ts";
+import { decidePolicy, readPolicyRule, sameRule, sortedRules, type PolicyRule } from "./admission.ts";
+import { identityTextIssue } from "./canonical-bytes.ts";
 import {
   ADAPTER_FAILURE_FALLBACK,
-  admissionViewOf,
   attemptIdOf,
   effectIdOf,
-  isDeclaredTestAdmission,
+  mintAdmissionReceipt,
   requestOf,
   type ActionAttemptId,
   type ActionReport,
+  type Approver,
+  type ConsentAnswer,
+  type ConsentRecord,
+  type DispatchOwner,
   type EffectAttemptAnswer,
   type EffectBinding,
   type EffectId,
   type EffectIntentRecord,
   type EffectKey,
   type EffectsView,
-  type TestAdmission,
+  type PolicyChange,
+  type PolicyView,
+  type WithdrawAnswer,
+  type WithdrawalRecord,
 } from "./effect-dispatch.ts";
 import {
   acceptActivationIdentity,
@@ -174,6 +182,10 @@ import {
   type AcceptedOutcome,
   type ActionAttemptPlan,
   type ActionRefusalPlan,
+  type ActionWithdrawalPlan,
+  type ConsentDecisionPlan,
+  type DispatchClaimPlan,
+  type PolicyChangePlan,
   type CancellationDecision,
   type CancellationPlan,
   type ControlPlan,
@@ -472,7 +484,6 @@ interface ContractsHolder {
 
 /** K2.1: a coordinator's Effect mode, installed once by the internal test factory. */
 interface EffectMode {
-  readonly admission: TestAdmission;
   readonly adapter: AdapterHolder;
   /** K2.2a: the operation-contract port, and its `check`, resolved on its own chain at installation. */
   readonly contracts: ContractsHolder;
@@ -480,12 +491,12 @@ interface EffectMode {
   /** The adapter's `invoke`, resolved on its own chain at installation. */
   readonly invoke: (...args: never[]) => unknown;
   readonly limit: number;
-  /** Effects whose admission callback is running (design 02 § 5): a call guard, not accepted state. */
+  /** Effects whose contract check is running (K2.1 design 02 § 5): a call guard, not accepted state. */
   readonly guard: AdmissionGuard;
 }
 
 /**
- * One running admission callback, linked to the one it runs inside. The guard is pushed and popped by
+ * One running contract check, linked to the one it runs inside. The guard is pushed and popped by
  * plain writes only, so no intercepted built-in can fault between them and leave it set: it is cleared
  * on every exit (design 02 § 5).
  */
@@ -500,10 +511,17 @@ interface AdmissionGuard {
 
 /** K2.1: what the internal test factory reaches the coordinator's private Effect machinery through. */
 export interface EffectAccess {
-  readonly install: (coordinator: ExecutionCoordinator, admission: TestAdmission, adapter: AdapterHolder, contracts: ContractsHolder, limit: number) => void;
+  readonly install: (coordinator: ExecutionCoordinator, adapter: AdapterHolder, contracts: ContractsHolder, limit: number) => void;
   readonly inspect: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, executionId: string) => Result<EffectsView, RefusalRecord>;
   readonly pending: (coordinator: ExecutionCoordinator) => EffectKey[];
-  readonly attempt: (coordinator: ExecutionCoordinator, key: EffectKey) => EffectAttemptAnswer;
+  readonly attempt: (coordinator: ExecutionCoordinator, owner: unknown, key: EffectKey) => EffectAttemptAnswer;
+  /** K2.2b: the host entries and the two caller entries of production admission. */
+  readonly claim: (coordinator: ExecutionCoordinator) => DispatchOwner;
+  readonly addRule: (coordinator: ExecutionCoordinator, rule: unknown) => PolicyChange;
+  readonly removeRule: (coordinator: ExecutionCoordinator, scope: unknown, ruleId: unknown) => PolicyChange;
+  readonly policy: (coordinator: ExecutionCoordinator, scope: unknown) => PolicyView;
+  readonly consent: (coordinator: ExecutionCoordinator, approver: Approver, request: unknown) => Result<ConsentAnswer, RefusalRecord>;
+  readonly withdraw: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, key: unknown) => Result<WithdrawAnswer, RefusalRecord>;
 }
 
 let effectAccess: EffectAccess | null = null;
@@ -519,6 +537,8 @@ const NO_BINDINGS: readonly EffectBinding[] = PrimordialObjectFreeze([] as Effec
 const UNKNOWN_EFFECT: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: false as const, reason: "unknown_effect" as const });
 const REFUSED: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: false as const, reason: "refused" as const });
 const CONTRACT_UNAVAILABLE: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: false as const, reason: "contract_unavailable" as const });
+const STALE_DISPATCHER: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: false as const, reason: "stale_dispatcher" as const });
+const WITHDRAWN: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: false as const, reason: "withdrawn" as const });
 const UNUSABLE_CONTRACT: ContractReading = PrimordialObjectFreeze({ kind: "unusable" as const });
 
 /**
@@ -562,6 +582,24 @@ const mayCancelScope = (caller: AuthenticatedCaller, scope: string): boolean => 
   }
   return allowed;
 };
+
+/**
+ * K2.2b: whether the approver holds the approve power over `scope` (`approveScopes`; owner choice B-01,
+ * Q6). Visibility, control and cancel power do not approve. Read through `hostMember` like the other
+ * powers, with the same full scan.
+ */
+const mayApproveScope = (approver: Approver, scope: string): boolean => {
+  const approves = hostMember(approver, "approveScopes") as readonly string[] | undefined;
+  if (approves === undefined) return false;
+  let allowed = false;
+  for (let index = 0; index < approves.length; index += 1) {
+    if (approves[index] === scope) allowed = true;
+  }
+  return allowed;
+};
+
+/** K2.2b: identity text: a primitive string with a UTF-8 encoding within the value limit. */
+const isIdentityText = (value: unknown): value is string => typeof value === "string" && identityTextIssue(value) === null;
 
 /** The exact CX-6 reason, which the K0.2 fixture compares verbatim. */
 const CANCELLATION_CONFLICT_REASON = "cancellation accepted before Outcome acceptance";
@@ -1012,13 +1050,19 @@ export class ExecutionCoordinator {
   // re-export; it adds no prototype or static property (owner choice 01, decision 4).
   static {
     effectAccess = PrimordialObjectFreeze({
-      install: (coordinator: ExecutionCoordinator, admission: TestAdmission, adapter: AdapterHolder, contracts: ContractsHolder, limit: number): void => {
-        coordinator.#installEffects(admission, adapter, contracts, limit);
+      install: (coordinator: ExecutionCoordinator, adapter: AdapterHolder, contracts: ContractsHolder, limit: number): void => {
+        coordinator.#installEffects(adapter, contracts, limit);
       },
       inspect: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, executionId: string): Result<EffectsView, RefusalRecord> =>
         coordinator.#inspectEffects(caller, executionId),
       pending: (coordinator: ExecutionCoordinator): EffectKey[] => coordinator.#pendingEffects(),
-      attempt: (coordinator: ExecutionCoordinator, key: EffectKey): EffectAttemptAnswer => coordinator.#attemptEffect(key),
+      attempt: (coordinator: ExecutionCoordinator, owner: unknown, key: EffectKey): EffectAttemptAnswer => coordinator.#attemptEffect(owner, key),
+      claim: (coordinator: ExecutionCoordinator): DispatchOwner => coordinator.#claimDispatch(),
+      addRule: (coordinator: ExecutionCoordinator, rule: unknown): PolicyChange => coordinator.#addPolicyRule(rule),
+      removeRule: (coordinator: ExecutionCoordinator, scope: unknown, ruleId: unknown): PolicyChange => coordinator.#removePolicyRule(scope, ruleId),
+      policy: (coordinator: ExecutionCoordinator, scope: unknown): PolicyView => coordinator.#inspectPolicy(scope),
+      consent: (coordinator: ExecutionCoordinator, approver: Approver, request: unknown): Result<ConsentAnswer, RefusalRecord> => coordinator.#decideConsent(approver, request),
+      withdraw: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, key: unknown): Result<WithdrawAnswer, RefusalRecord> => coordinator.#withdrawEffect(caller, key),
     });
   }
   // K11-R12-ID-01: there is deliberately no coordinator-wide acceptance counter, execution
@@ -2712,6 +2756,8 @@ export class ExecutionCoordinator {
             operationRevision: effect.operationRevision,
             input: effect.input.value,
             inputText: effect.input.canonical,
+            account: effect.account,
+            resourceVersion: effect.resourceVersion,
             receipt,
           }),
         );
@@ -2914,18 +2960,16 @@ export class ExecutionCoordinator {
   /**
    * Installs Effect mode once, from the internal test factory's validated configuration. K2.2a: the
    * operation-contract port is required, with no default and no permissive catalog; its `check` is
-   * read once here, like the adapter's `invoke`.
+   * read once here, like the adapter's `invoke`. K2.2b: there is no test admission to install.
    */
-  #installEffects(admission: TestAdmission, adapter: AdapterHolder, contracts: ContractsHolder, limit: number): void {
+  #installEffects(adapter: AdapterHolder, contracts: ContractsHolder, limit: number): void {
     if (this.#effects !== null) throw new PrimordialRangeError("Effect mode is already installed on this coordinator");
-    if (!isDeclaredTestAdmission(admission)) throw new PrimordialRangeError("Effect mode accepts only an admission made by declareTestAdmission");
     if (!PrimordialNumberIsInteger(limit) || limit < 1) throw new PrimordialRangeError("effectsPerOutcome must be an integer of at least 1");
     const invoke = adapter !== null && typeof adapter === "object" ? hostMember(adapter, "invoke") : undefined;
     if (typeof invoke !== "function") throw new PrimordialRangeError("adapter must be an object whose own chain supplies a callable invoke()");
     const check = contracts !== null && typeof contracts === "object" ? hostMember(contracts, "check") : undefined;
     if (typeof check !== "function") throw new PrimordialRangeError("contracts must be an object whose own chain supplies a callable check()");
     this.#effects = PrimordialObjectFreeze({
-      admission,
       adapter,
       invoke: invoke as (...args: never[]) => unknown,
       contracts,
@@ -2944,7 +2988,7 @@ export class ExecutionCoordinator {
 
   /**
    * The committed intents no attempt has claimed, in Execution creation order and then acceptance order.
-   * A host entry like `pendingTimers`: it takes no caller.
+   * A host entry like `pendingTimers`: it takes no caller. K2.2b: a withdrawn intent is not pending.
    */
   #pendingEffects(): EffectKey[] {
     const pending: EffectKey[] = [];
@@ -2959,7 +3003,185 @@ export class ExecutionCoordinator {
     return pending;
   }
 
-  /** The first reason one Effect cannot be attempted now, in design 02 § 5's order, or `null`. */
+  // -- K2.2b: dispatch ownership and policy administration (host entries, no caller) -----------------
+
+  /** Whether `owner` is the current dispatch owner: object identity, which runs no caller code. */
+  #currentOwner(owner: unknown): boolean {
+    const current = this.#state.dispatch.owner;
+    return current !== null && owner === current;
+  }
+
+  /**
+   * Claims dispatch (design B-01 §1.6): advances the epoch by one and returns a fresh frozen owner, which
+   * supersedes every earlier one from this moment. Only this entry moves the epoch.
+   */
+  #claimDispatch(): DispatchOwner {
+    const basis = this.#state.dispatch.epoch;
+    const owner: DispatchOwner = PrimordialObjectFreeze({ epoch: basis + 1 });
+    const plan: DispatchClaimPlan = PrimordialObjectFreeze({ kind: "dispatch_claim" as const, basis, owner });
+    this.#state.apply(plan);
+    return owner;
+  }
+
+  /**
+   * Adds one rule to its scope's ledger (design B-01 §1.3). The rule is validated and copied first
+   * (`readPolicyRule`); an identical re-add changes nothing, and other content under the same ID is
+   * `rule_conflict`. An accepted change advances that scope's version only.
+   */
+  #addPolicyRule(value: unknown): PolicyChange {
+    const reading = readPolicyRule(value);
+    if (!reading.ok) return PrimordialObjectFreeze({ accepted: false as const, code: reading.code, path: reading.path });
+    const rule = reading.rule;
+    const basis = this.#state.policy(rule.scope).version;
+    const ledger = this.#state.policy(rule.scope);
+    const next: PolicyRule[] = [];
+    for (let index = 0; index < ledger.rules.length; index += 1) {
+      const held = readAt(ledger.rules, index) as PolicyRule;
+      if (held.ruleId === rule.ruleId) {
+        if (sameRule(held, rule)) return PrimordialObjectFreeze({ accepted: true as const, changed: false, scope: rule.scope, ruleId: rule.ruleId, version: basis });
+        return PrimordialObjectFreeze({ accepted: false as const, code: "rule_conflict", path: "ruleId" });
+      }
+      appendOwn(next, held);
+    }
+    appendOwn(next, rule);
+    const answer: PolicyChange = PrimordialObjectFreeze({ accepted: true as const, changed: true, scope: rule.scope, ruleId: rule.ruleId, version: basis + 1 });
+    const plan: PolicyChangePlan = PrimordialObjectFreeze({ kind: "policy_change" as const, scope: rule.scope, basis, rules: PrimordialObjectFreeze(next) });
+    this.#state.apply(plan);
+    return answer;
+  }
+
+  /** Removes one rule from its scope's ledger. Removing an unknown ID is `unknown_rule` and changes nothing. */
+  #removePolicyRule(scope: unknown, ruleId: unknown): PolicyChange {
+    if (!isIdentityText(scope)) return PrimordialObjectFreeze({ accepted: false as const, code: "invalid_text", path: "scope" });
+    if (!isIdentityText(ruleId)) return PrimordialObjectFreeze({ accepted: false as const, code: "invalid_text", path: "ruleId" });
+    const basis = this.#state.policy(scope).version;
+    const ledger = this.#state.policy(scope);
+    const next: PolicyRule[] = [];
+    let found = false;
+    for (let index = 0; index < ledger.rules.length; index += 1) {
+      const held = readAt(ledger.rules, index) as PolicyRule;
+      if (held.ruleId === ruleId) found = true;
+      else appendOwn(next, held);
+    }
+    if (!found) return PrimordialObjectFreeze({ accepted: false as const, code: "unknown_rule", path: "ruleId" });
+    const answer: PolicyChange = PrimordialObjectFreeze({ accepted: true as const, changed: true, scope, ruleId, version: basis + 1 });
+    const plan: PolicyChangePlan = PrimordialObjectFreeze({ kind: "policy_change" as const, scope, basis, rules: PrimordialObjectFreeze(next) });
+    this.#state.apply(plan);
+    return answer;
+  }
+
+  /** One scope's version and rules, sorted by rule ID. A host read. */
+  #inspectPolicy(scope: unknown): PolicyView {
+    if (!isIdentityText(scope)) throw new PrimordialRangeError("scope must be identity text");
+    const ledger = this.#state.policy(scope);
+    return PrimordialObjectFreeze({ scope, version: ledger.version, rules: sortedRules(ledger.rules) });
+  }
+
+  // -- K2.2b: consent and withdrawal (caller entries) -----------------------------------------------
+
+  /**
+   * Records one consent decision (design B-01 §1.4; owner choice B-01, Q5). The request is observed
+   * once, own fields only. The answers, in order: the unknown-destination refusal, identical to a missing
+   * Execution's; `unknown_effect`; `not_authorized` (visibility without the approve power);
+   * `malformed_request`; a repeat for the (Effect, contract) pair returns the original record, the same
+   * object, whatever its decision; then `execution_ended`, `not_committed`, `refused`, `withdrawn` and
+   * `already_attempted`, each recording nothing. Otherwise the decision takes the next acceptance
+   * position and mints no receipt.
+   */
+  #decideConsent(approver: Approver, request: unknown): Result<ConsentAnswer, RefusalRecord> {
+    const executionSeen = observeOwn(request, "executionId");
+    const effectSeen = observeOwn(request, "effectId");
+    const contractSeen = observeOwn(request, "contract");
+    const decisionSeen = observeOwn(request, "decision");
+    const executionId: unknown = executionSeen.threw ? undefined : executionSeen.observed;
+    const record = this.#visible(approver, typeof executionId === "string" ? executionId : "");
+    if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
+    const effectId: unknown = effectSeen.threw ? undefined : effectSeen.observed;
+    const intent = typeof effectId === "string" ? record.intent(effectId) : null;
+    if (intent === null) return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "unknown_effect" as const }));
+    if (!mayApproveScope(approver, record.scope)) return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "not_authorized" as const }));
+    // Attribution can reenter too. Bind the basis and decide against the live reader only afterwards.
+    const namespace = approver.namespace;
+    const basis = record.version;
+    const contract: unknown = contractSeen.threw ? undefined : contractSeen.observed;
+    const decision: unknown = decisionSeen.threw ? undefined : decisionSeen.observed;
+    if (!isIdentityText(contract) || (decision !== "approve" && decision !== "deny")) {
+      return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "malformed_request" as const }));
+    }
+    const repeated = record.consent(intent.effectId, contract);
+    if (repeated !== null) return ok(PrimordialObjectFreeze({ accepted: true as const, repeated: true, consent: repeated }));
+    const blocked = this.#decisionBlocked(record, intent);
+    if (blocked !== null) return ok(PrimordialObjectFreeze({ accepted: false as const, reason: blocked }));
+    const consent: ConsentRecord = PrimordialObjectFreeze({
+      effectId: intent.effectId,
+      contract,
+      decision,
+      approver: namespace,
+      position: record.nextAcceptancePosition,
+      operation: intent.operation,
+      operationRevision: intent.operationRevision,
+      account: intent.account,
+      resourceVersion: intent.resourceVersion,
+      input: intent.input,
+    });
+    const answer: Result<ConsentAnswer, RefusalRecord> = ok(PrimordialObjectFreeze({ accepted: true as const, repeated: false, consent }));
+    const plan: ConsentDecisionPlan = PrimordialObjectFreeze({ kind: "consent_decision" as const, executionId: record.executionId, basis, consent });
+    this.#state.apply(plan);
+    return answer;
+  }
+
+  /**
+   * Withdraws one pending Effect (design B-01 §1.5): visibility and the cancel power. The answers, in
+   * order: the unknown-destination refusal; `unknown_effect`; `not_authorized`; a repeat returns the
+   * original record; admission returns `may_have_acted` with its attempt ID and receipt even after termination
+   * (owner choice B-02); then `execution_ended`, `not_committed`, `refused`. Otherwise it takes the next acceptance
+   * position and every later attempt answers `withdrawn`.
+   */
+  #withdrawEffect(caller: AuthenticatedCaller, key: unknown): Result<WithdrawAnswer, RefusalRecord> {
+    const executionSeen = observeOwn(key, "executionId");
+    const effectSeen = observeOwn(key, "effectId");
+    const executionId: unknown = executionSeen.threw ? undefined : executionSeen.observed;
+    const record = this.#visible(caller, typeof executionId === "string" ? executionId : "");
+    if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
+    const effectId: unknown = effectSeen.threw ? undefined : effectSeen.observed;
+    const intent = typeof effectId === "string" ? record.intent(effectId) : null;
+    if (intent === null) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "unknown_effect" as const }));
+    if (!mayCancelScope(caller, record.scope)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "not_authorized" as const }));
+    // Attribution can reenter too. Bind the basis and decide against the live reader only afterwards.
+    const namespace = caller.namespace;
+    const basis = record.version;
+    const repeated = record.withdrawal(intent.effectId);
+    if (repeated !== null) return ok(PrimordialObjectFreeze({ withdrawn: true as const, repeated: true, withdrawal: repeated }));
+    const admitted = record.admission(intent.effectId);
+    if (admitted !== null) {
+      return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "may_have_acted" as const, attemptId: admitted.attemptId, receipt: admitted.receipt }));
+    }
+    if (isTerminal(record.state)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "execution_ended" as const }));
+    if (!record.committed(intent)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "not_committed" as const }));
+    if (record.refused(intent.effectId)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "refused" as const }));
+    const withdrawal: WithdrawalRecord = PrimordialObjectFreeze({ effectId: intent.effectId, withdrawer: namespace, position: record.nextAcceptancePosition });
+    const answer: Result<WithdrawAnswer, RefusalRecord> = ok(PrimordialObjectFreeze({ withdrawn: true as const, repeated: false, withdrawal }));
+    const plan: ActionWithdrawalPlan = PrimordialObjectFreeze({ kind: "action_withdrawal" as const, executionId: record.executionId, basis, withdrawal });
+    this.#state.apply(plan);
+    return answer;
+  }
+
+  /** K2.2b: why a consent decision cannot be recorded for this intent now, or `null`. */
+  #decisionBlocked(record: ExecutionReader, intent: EffectIntentRecord): "execution_ended" | "not_committed" | "refused" | "withdrawn" | "already_attempted" | null {
+    if (isTerminal(record.state)) return "execution_ended";
+    if (!record.committed(intent)) return "not_committed";
+    if (record.refused(intent.effectId)) return "refused";
+    if (record.withdrawal(intent.effectId) !== null) return "withdrawn";
+    if (record.attempted(intent.effectId)) return "already_attempted";
+    return null;
+  }
+
+  // -- Admission -----------------------------------------------------------------------------
+
+  /**
+   * The first reason one Effect cannot be attempted now, in design B-01 §1.2's order, or `null`.
+   * `already_attempted` carries the original attempt ID and the same receipt object.
+   */
   #attemptBlocked(executionId: string, effectId: string): EffectAttemptAnswer | null {
     const record = this.#state.find(executionId);
     if (record === null) return UNKNOWN_EFFECT;
@@ -2967,30 +3189,34 @@ export class ExecutionCoordinator {
     if (intent === null) return UNKNOWN_EFFECT;
     if (isTerminal(record.state)) return PrimordialObjectFreeze({ attempted: false as const, reason: "execution_ended" as const });
     if (!record.committed(intent)) return PrimordialObjectFreeze({ attempted: false as const, reason: "not_committed" as const });
-    if (record.attempted(effectId)) return PrimordialObjectFreeze({ attempted: false as const, reason: "already_attempted" as const });
+    const admitted = record.admission(effectId);
+    if (admitted !== null) return PrimordialObjectFreeze({ attempted: false as const, reason: "already_attempted" as const, attemptId: admitted.attemptId, receipt: admitted.receipt });
     // K2.2a: answered from the recorded refusal, with no port call.
     if (record.refused(effectId)) return REFUSED;
+    if (record.withdrawal(effectId) !== null) return WITHDRAWN;
     return null;
   }
 
   /**
-   * Attempts one committed intent once (design 02 § 5; K2.2a design A-01 §1.3). The key is observed
-   * once, own fields only. The answer order is: `unknown_effect`, `execution_ended`, `not_committed`,
-   * `already_attempted`, `refused` (answered from the recorded refusal), `admission_in_progress`, then
-   * three foreign calls under the per-Effect in-flight guard (`AdmissionGuard`), which stays pushed until
-   * the last answer has been observed and is cleared on every exit:
-   * 1. contract check 1: an unusable answer is `contract_unavailable` and records nothing; a refusal
-   *    verdict is recorded and never calls the test hook;
-   * 2. on `valid`, the test admission: anything but an exact `"admit"` is `withheld`;
-   * 3. contract check 2: unusable, or `valid` with another contract, is `contract_unavailable`; a
-   *    refusal verdict is recorded.
-   * Then one commit: every check is repeated (K1.2-DEC-19) and exactly one plan is applied, the
-   * refusal or the attempt carrying check 2's contract, which is applied before the adapter runs.
+   * Attempts one committed intent once (design B-01 §1.2, as amended by owner choice B-01).
+   * 1. The key is observed once, own fields only: foreign point K.
+   * 2. `stale_dispatcher` unless `owner` is the current dispatch owner.
+   * 3. `unknown_effect`, `execution_ended`, `not_committed`, `already_attempted`, `refused` (from the
+   *    recorded refusal), `withdrawn`, then `admission_in_progress`.
+   * 4. The one contract check, under the per-Effect in-flight guard (`AdmissionGuard`), which is cleared
+   *    on every exit: foreign point C. An unusable answer is `contract_unavailable` and records nothing;
+   *    a refusal verdict is K2.2a's recorded refusal.
+   * 5. One commit with no foreign code in it (`#recordAttempt`): steps 2 and 3 repeated (K1.2-DEC-19),
+   *    then the policy decision and the consent lookup, then the admission record and its receipt.
+   * 6. The adapter's `invoke`: foreign point I.
+   * K2.2a's second check is dropped (owner choice B-01, Q4): nothing foreign runs between the check's
+   * answer and the commit, so a second check could only repeat the first.
    */
-  #attemptEffect(key: EffectKey): EffectAttemptAnswer {
+  #attemptEffect(owner: unknown, key: EffectKey): EffectAttemptAnswer {
     const mode = this.#effects as EffectMode;
     const executionSeen = observeOwn(key, "executionId");
     const effectSeen = observeOwn(key, "effectId");
+    if (!this.#currentOwner(owner)) return STALE_DISPATCHER;
     const executionId: unknown = executionSeen.observed;
     const effectId: unknown = effectSeen.observed;
     if (executionSeen.threw || effectSeen.threw || typeof executionId !== "string" || typeof effectId !== "string") return UNKNOWN_EFFECT;
@@ -3001,35 +3227,20 @@ export class ExecutionCoordinator {
       if (frame.key === guardKey) return PrimordialObjectFreeze({ attempted: false as const, reason: "admission_in_progress" as const });
     }
     const intent = (this.#state.find(executionId) as ExecutionReader).intent(effectId) as EffectIntentRecord;
-    const view = admissionViewOf(executionId, intent);
     const request = operationRequestOf(intent);
-    let first: ContractReading = UNUSABLE_CONTRACT;
-    let decision: unknown;
-    let second: ContractReading = UNUSABLE_CONTRACT;
+    let reading: ContractReading = UNUSABLE_CONTRACT;
     const frame: AdmissionFrame = { key: guardKey, previous: mode.guard.top };
     mode.guard.top = frame;
     try {
-      first = this.#checkContract(mode, request);
-      if (first.kind === "valid") {
-        try {
-          decision = PrimordialReflectApply(mode.admission.decide, undefined, [view]);
-        } catch {
-          decision = undefined;
-        }
-        if (decision === "admit") second = this.#checkContract(mode, request);
-      }
+      reading = this.#checkContract(mode, request);
     } finally {
       mode.guard.top = frame.previous;
     }
-    if (first.kind === "unusable") return CONTRACT_UNAVAILABLE;
-    if (first.kind === "refusal") return this.#recordRefusal(executionId, effectId, first);
-    if (decision !== "admit") return PrimordialObjectFreeze({ attempted: false as const, reason: "withheld" as const });
-    if (second.kind === "unusable") return CONTRACT_UNAVAILABLE;
-    if (second.kind === "refusal") return this.#recordRefusal(executionId, effectId, second);
-    if (second.contract !== first.contract) return CONTRACT_UNAVAILABLE;
-    const recorded = this.#recordAttempt(mode, executionId, effectId, second.contract);
+    if (reading.kind === "unusable") return CONTRACT_UNAVAILABLE;
+    if (reading.kind === "refusal") return this.#recordRefusal(owner, executionId, effectId, reading);
+    const recorded = this.#recordAttempt(mode, owner, executionId, effectId, reading.contract);
     if (!recorded.attempted) return recorded;
-    return PrimordialObjectFreeze({ attempted: true as const, attemptId: recorded.attemptId, handoff: (this.#state.find(executionId) as ExecutionReader).attemptHandoff(recorded.attemptId) ?? "pending" });
+    return PrimordialObjectFreeze({ attempted: true as const, attemptId: recorded.attemptId, handoff: (this.#state.find(executionId) as ExecutionReader).attemptHandoff(recorded.attemptId) ?? "pending", receipt: recorded.receipt });
   }
 
   /**
@@ -3047,11 +3258,12 @@ export class ExecutionCoordinator {
   }
 
   /**
-   * K2.2a: after a refusal verdict: re-establishes every check (K1.2-DEC-19) and records the permanent
-   * refusal. A check that now fails records nothing and is the answer.
+   * K2.2a: after a refusal verdict: re-establishes the owner and every check (K1.2-DEC-19) and records the
+   * permanent refusal. A check that now fails records nothing and is the answer. No receipt, no position.
    */
-  #recordRefusal(executionId: string, effectId: string, reading: ContractReading & { readonly kind: "refusal" }): EffectAttemptAnswer {
+  #recordRefusal(owner: unknown, executionId: string, effectId: string, reading: ContractReading & { readonly kind: "refusal" }): EffectAttemptAnswer {
     const basis = (this.#state.find(executionId) as ExecutionReader).version;
+    if (!this.#currentOwner(owner)) return STALE_DISPATCHER;
     const recheck = this.#attemptBlocked(executionId, effectId);
     if (recheck !== null) return recheck;
     const intent = (this.#state.find(executionId) as ExecutionReader).intent(effectId) as EffectIntentRecord;
@@ -3070,16 +3282,35 @@ export class ExecutionCoordinator {
   }
 
   /**
-   * After the admission callback admitted and check 2 answered `valid`: re-establishes every check
-   * (K1.2-DEC-19), records the attempt with check 2's contract and only then hands the exact request to
-   * the adapter. A check that now fails records nothing.
+   * The commit (design B-01 §1.2 step 5 and §1.7), after the check answered `valid`. No foreign code runs
+   * here. It re-establishes the owner and every check (K1.2-DEC-19), decides policy over the scope's
+   * ledger as it now stands (`decidePolicy`), looks up consent by (Effect ID, contract) when an
+   * attenuation requires it, and answers `denied`, `consent_required` or `consent_denied` recording
+   * nothing. When permitted it forms one `action_attempt` plan: the row with the contract, the dispatch
+   * epoch, the policy read, the consent used and the admission receipt at the next acceptance position.
+   * The arm re-asserts each check. Only after the apply does the adapter run, from this one call site; the
+   * answer is built before the apply, and `#attemptEffect` reads the report the adapter made, if any.
    */
-  #recordAttempt(mode: EffectMode, executionId: string, effectId: string, contract: string): EffectAttemptAnswer {
+  #recordAttempt(mode: EffectMode, owner: unknown, executionId: string, effectId: string, contract: string): EffectAttemptAnswer {
     const basis = (this.#state.find(executionId) as ExecutionReader).version;
+    if (!this.#currentOwner(owner)) return STALE_DISPATCHER;
     const recheck = this.#attemptBlocked(executionId, effectId);
     if (recheck !== null) return recheck;
-    const intent = (this.#state.find(executionId) as ExecutionReader).intent(effectId) as EffectIntentRecord;
+    const record = this.#state.find(executionId) as ExecutionReader;
+    const intent = record.intent(effectId) as EffectIntentRecord;
+    const ledger = this.#state.policy(record.scope);
+    const decision = decidePolicy(ledger.rules, { operation: intent.operation, operationRevision: intent.operationRevision, account: intent.account });
+    if (!decision.permitted) return PrimordialObjectFreeze({ attempted: false as const, reason: "denied" as const, policy: decision.policy, rules: decision.rules });
+    let consent: { readonly position: number } | null = null;
+    if (decision.consentRequired) {
+      const found = record.consent(intent.effectId, contract);
+      if (found === null) return PrimordialObjectFreeze({ attempted: false as const, reason: "consent_required" as const, contract });
+      if (found.decision === "deny") return PrimordialObjectFreeze({ attempted: false as const, reason: "consent_denied" as const, position: found.position });
+      consent = PrimordialObjectFreeze({ position: found.position });
+    }
     const attemptId = attemptIdOf(intent.effectId, 1);
+    const receipt = mintAdmissionReceipt(record.nextAcceptancePosition, executionId);
+    const policy = PrimordialObjectFreeze({ scope: record.scope, version: ledger.version, allows: decision.allows, attenuations: decision.attenuations });
     const plan: ActionAttemptPlan = PrimordialObjectFreeze({
       kind: "action_attempt",
       executionId,
@@ -3087,10 +3318,13 @@ export class ExecutionCoordinator {
       attemptId,
       effectId: intent.effectId,
       ordinal: 1,
-      admittedBy: mode.admission.name,
       contract,
+      dispatchEpoch: this.#state.dispatch.epoch,
+      policy,
+      consent,
+      receipt,
     });
-    const answer: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: true as const, attemptId, handoff: "pending" as const });
+    const answer: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: true as const, attemptId, handoff: "pending" as const, receipt });
     this.#state.apply(plan);
     this.#invokeAdapter(mode, executionId, intent, attemptId);
     return answer;

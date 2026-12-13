@@ -120,13 +120,9 @@ export const inputIdKey = (id: InputId): string => packIdentity([id.producerName
 export const creationRequestIdKey = (id: CreationRequestId): string => packIdentity([id.producerNamespace, id.scope, id.requestKey]);
 
 /**
- * The acceptance boundaries this package implements.
- *
- * `identity.md` names six receipt scopes. K1.1 built creation/input ingress (two members here,
- * because the creation receipt also covers the initial input) and dispatch intent; K1.2 adds Outcome
- * acceptance. The other three belong to boundaries no packet has built yet - Effect admission and
- * settlement are K2's, child and message operations are K4's - so this union has no placeholder for
- * them. An authorized takeover re-records the dispatch intent's current attempt and is receipted at
+ * Public receipt boundaries. Creation also covers the initial input. K2.2b records Effect
+ * admission with a separate internal `AdmissionReceipt` in effect-dispatch.ts. Settlement and
+ * child or message operations remain future boundaries. Takeover re-records dispatch intent at
  * that boundary rather than inventing a seventh (K1.2-DEC-6).
  */
 export type ReceiptBoundary = "creation" | "input_ingress" | "dispatch_intent" | "outcome_acceptance";
@@ -140,8 +136,8 @@ export type ReceiptBoundary = "creation" | "input_ingress" | "dispatch_intent" |
  * boundary can never be mistaken for, or compare equal to, a receipt from another.
  *
  * `readonly` here is a compile-time claim only. The runtime claim — that this is *retained* evidence
- * the Kernel can still return unchanged on a later replay — is held by `mintReceipt` freezing every
- * receipt at the one place receipts are created. See its note.
+ * the Kernel can still return unchanged on a later replay — is held by `mintReceipt` freezing each
+ * public receipt at construction. See its note.
  */
 export interface Receipt {
   readonly boundary: ReceiptBoundary;
@@ -168,7 +164,7 @@ const BOUNDARY_PREFIX: Record<ReceiptBoundary, string> = {
 };
 
 /**
- * The one place a receipt comes into existence, and the one place its immutability is established.
+ * The sole constructor for public receipts. Internal admission uses `mintAdmissionReceipt`.
  *
  * `identity.md` calls a receipt "retained evidence that one specific request was accepted", and
  * K1.1-C6 requires exact replay to return *the original* token. The Kernel keeps one receipt object

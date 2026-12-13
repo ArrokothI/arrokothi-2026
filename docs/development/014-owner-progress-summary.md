@@ -1,16 +1,13 @@
 # Owner progress summary
 
-Snapshot: checked 2026-12-05 against remote main / K2.2a integration
-`7ccf588bd00214b5295cb26704a05a546a6978f8` (PR #80), tree-identical to cleanup head
-`660e96d179337d7156143f6bc553801da66efdb4`, over base B `f06255adea229d1764c8264e2f0340ae74ab642a`
-(PR #79, the K2.2 split and K2.2a release), and the accepted K2.2a candidate H2 `5c038a6e1239e97cd493995ef160361f5e3ee9cd`, payload C2
-`6b733723ccb5c472ae5dbd6b22e148dd875c369a`, review commit `7e1970f7d0385a8afdf9f824b0affd95b4c6bac2`
-and acceptance record A `60dea71445dfff239a4a921f8fdfec960a9f5942`. [Review A-02](work/K2.2/review-a-02.md)
-accepts H2; [cleanup 01](work/K2.2/cleanup-01.md) records the fresh-A checks and unchanged payload.
-K2.2a is integrated ([receipt](work/K2.2/integration-01.md)); owner discussion/closure remain unrecorded. K2.1 is integrated at `fc845a3d` (PR #77;
-[receipt](work/K2.1/integration-01.md)); owner discussion/closure remain unrecorded. K1 remains
-owner-closed under its [receipt](work/K1.4-gate/integration-01.md). K2.2b is released
-([release 02](work/K2.2/release-02.md)), effective when it merges to main.
+Checked 2026-12-13 against remote main `b251dfeac82863c7dba640b1aa0d8fa955755630`
+([K2.2b release 02](work/K2.2/release-02.md), PR #82) and the accepted K2.2b branch through
+`a8d431c8a337c94174b7f41c36b240d613f09be5`. [Independent review](work/K2.2/review-b-03.md)
+`4ec8d49738db9540bf3d824d6e7f896900651d94` accepts H3 `545575331a61b97aca08a4c3aa6231aa12904550`
+over payload C3 `c430333028732c2a11ff0f1ee076de0a8686e21a`. The [ledger](007-work-packets.md)
+records that decision at `9147bcd586dba6855beba70403eb473d98ce2d77`.
+K2.2b awaits owner merge. The [benchmark ledger](https://github.com/ArrokothI/benchmark/blob/7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed/docs/development/007-evidence-packets.md)
+was checked at its remote main `7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed`.
 
 | Area | Current position |
 |---|---|
@@ -27,14 +24,15 @@ owner-closed under its [receipt](work/K1.4-gate/integration-01.md). K2.2b is rel
 | TOOLS-02 | Independently accepted and integrated (released 2026-10-23, [release 01](work/TOOLS-02/release-01.md), scope B). Range 1 (T2-1, T2-2) is accepted at H `34ab91a5de23beb4997cdd2ae209a3b67aac50a0` and integrated at `4015599e` (PR #59). Ranges 2–4 (T2-3 to T2-5) are accepted at H2 `0c2573eb61b399508df49d9dad16c732d7e1fd3b` and integrated at `3475d5d6` (PR #64). This meets K1.4's TOOLS-02 prerequisite |
 | TOOLS-02A | Independently accepted and integrated (PR #51). The composed verify passes in a clean checkout and runs in the [Packet verify](../../.github/workflows/packet-verify.yml) CI workflow |
 | K1.1-correction-03 | Independently accepted at H `4b121d7b`; integrated at `b976f3a3` (PR #48) |
-| Known limitations | [017](017-known-limitations.md) lists what is deliberately not guaranteed (L-01–L-52; K1.4 adds L-29–L-37, K1.4-candidate L-38–L-44, the E1 evidence limits are L-45, K2.1 adds L-46–L-49, and K2.2a adds L-50–L-52) under 006 working principle 6 |
-| K1.3 | Independently accepted at H `47c0b7f1`; cleanup complete; integrated at `71f9b048` (PR #62); owner closure pending; no successor released |
+| Known limitations | [017](017-known-limitations.md) covers L-01–L-58. K2.2b revises the internal Effect limits L-46, L-48 and L-49 and adds L-53–L-58 for policy, dispatch, consent, trusted host access and cost. |
+| K1.3 | Independently accepted at H `47c0b7f1`; cleanup complete; integrated at `71f9b048` (PR #62); owner closure pending |
 | K1.4 | Independently accepted at H `e307943d` (K14-1 to K14-6); its round 6 documentation correction is accepted at H `64c505bf` (review 06). Integrated at `eb8472e5` (PR #67; [receipt](work/K1.4/integration-01.md)); owner closure not recorded |
 | K1.4-candidate | Independently accepted at H `a734d03a` (review 04). Integrated at `e0064da4` (PR #71; [receipt](work/K1.4-candidate/integration-01.md)); owner closure not recorded. The real-Kernel candidate captured by the benchmark's accepted E1 |
-| K1.4-gate | Independently accepted at H `a82b0afea8be963bee95aeb25e703d6ccd9982c8` ([review 01](work/K1.4-gate/review-01.md)); integrated at `7a685b1a` (PR #74) and owner-closed. The accepted benchmark E1 result reproduces with every pinned path unchanged; no Kernel code changes. K2.1's separate release was integrated at `4c66af47` (PR #76), and K2.2a's at `f06255ad` (PR #79); no later packet is released |
-| K2.1 | Independently accepted at H `67f4be7dff21b0b20ec57baccdd3f042c5d75fe4` ([review 01](work/K2.1/review-01.md)); cleanup complete ([record](work/K2.1/cleanup-01.md)); integrated at `fc845a3d` (PR #77); owner closure not recorded. `next_release: none` |
-| K2.2a / K2.2b | K2.2 is split (2026-12-03). K2.2a, the operation contract, is independently accepted at H2 `5c038a6e1239e97cd493995ef160361f5e3ee9cd` ([review A-02](work/K2.2/review-a-02.md)); cleanup complete ([record](work/K2.2/cleanup-01.md)); integrated at `7ccf588b` (PR #80); owner closure not recorded. K2.2b, authority and admission, is released ([release 02](work/K2.2/release-02.md)) and not started |
-| K1 / E1 | K1.4-gate is accepted at H `a82b0afea8be963bee95aeb25e703d6ccd9982c8`; integrated at `7a685b1a` (PR #74) and owner-closed. The reproduced K1 matrix has 12 PASS, zero invariant violations, and 3 declared exclusions REFUSED. K1 milestone is owner-closed. The exclusions remain with K2.4's K2/E2 gate; the benchmark calls that part E1's K2 extension. K2.1's separate release was integrated at `4c66af47` (PR #76), and K2.2a's at `f06255ad` (PR #79); no later packet is released |
+| K1.4-gate | Independently accepted at H `a82b0afe` ([review](work/K1.4-gate/review-01.md)), integrated at `7a685b1a` (PR #74) and [owner-closed](work/K1.4-gate/integration-01.md). The gate reproduced the accepted E1 result with the pinned paths unchanged. |
+| K2.1 | [Accepted](work/K2.1/review-01.md) at H `67f4be7d`, [cleanup complete](work/K2.1/cleanup-01.md) and [integrated](work/K2.1/integration-01.md) at `fc845a3d` (PR #77). Owner closure remains unrecorded. |
+| K2.2a | [Operation contract accepted](work/K2.2/review-a-02.md) at H2 `5c038a6e`, [cleanup complete](work/K2.2/cleanup-01.md) and [integrated](work/K2.2/integration-01.md) at `7ccf588b` (PR #80). Owner closure remains unrecorded. |
+| K2.2b | [Authority and admission accepted](work/K2.2/review-b-03.md) at H3 `54557533`. [Cleanup complete](work/K2.2/cleanup-02.md). Owner merge and discussion are pending. `next_release: none`. |
+| K1 / E1 | K1 is owner-closed. The K1 matrix had 12 passes, zero invariant violations and three declared exclusions recorded as REFUSED. K2.4 retains those schedules for K2/E2. |
 
 ## What has been achieved
 
@@ -46,17 +44,44 @@ are now accepted and integrated in K1.3; mediated Effects remain K2’s. Since K
 on main drives the Kernel, and the legacy runtime runs behind one Execution Driver (below).
 [002](002-implemented-kernel-baseline.md) describes the implemented surface.
 
+**Who can send an accepted request?** K2.2b answers this for the Kernel’s internal Effect mode.
+On main, a test hook stands in for permission. On the accepted branch, the Kernel checks the
+operation contract once per eligible attempt, then rechecks the current dispatch owner and checks
+the rules for the Execution’s scope and any required consent. Matching allows combine, every
+applicable restriction must hold and a matching denial wins in any order. Consent covers one
+action under one contract, including the exact input, operation revision, account and resource
+version. A new dispatch owner can take over without changing who may submit a Runtime Outcome.
+
+For example, the Kernel can accept a publication request at position 3, record approval at 4
+and record the attempt and its admission receipt together at 5 before calling the adapter.
+Withdrawing before admission prevents the send. Withdrawing afterwards returns `may_have_acted`
+and the original receipt, even after cancellation. A message asking to change the recipient
+does nothing to the request by itself.
+
+Reading the caller’s namespace can run a getter that invokes another control.
+The review showed why the order matters. Consent and withdrawal now finish those reads before
+deciding what has already happened. The tests check which call wrote the record and whether a
+late withdrawal returns the very same admission receipt.
+
+[Independent review](work/K2.2/review-b-03.md) accepted H3. [Cleanup](work/K2.2/cleanup-02.md)
+is complete and [Packet verify](https://github.com/ArrokothI/arrokothi/actions/runs/49040030040)
+passed 22 of 22 checks at C3. Integration awaits the owner’s manual merge.
+The public Kernel entry and SDK still refuse mediated Effects. The receipt proves local
+authorization only. Remote policy freshness, ownership across processes, proof of delivery,
+result ingress, retry and completion while any intent exists remain outside this
+[implementation](002-implemented-kernel-baseline.md#admission-k22b).
+
 **A declared operation contract in the private test mode.** K2.2a answered which action requests
 the Kernel may hand to an executor: how an operation declares the schema it enforces, and how an
-invalid request is refused before any adapter call. The accepted branch adds the private
+invalid request is refused before any adapter call. Main includes the private
 `@arrokothi/operation-contract` package, with an in-house interpreter for eleven JSON Schema 2020-12
 keywords. Annotations that constrain nothing are allowed; every other keyword of the dialect is
 refused when an operation is declared, so none is ignored or weakened. An operation catalog pins
-each revision to a contract digest of its canonical schema bytes. Before and after the named test
-admission, the Kernel asks that contract, through a verdict-only port, about the intent's exact
-operation, revision and input. An unknown operation or
-revision, a retired revision or invalid input is recorded once as a permanent refusal, with zero
-adapter calls. A valid attempt records the checked contract and sends the intent's own input.
+each revision to a contract digest of its canonical schema bytes. In K2.2a the Kernel checks the
+contract on both sides of the test hook. The verdict-only port checks the intent's exact operation,
+revision and input. An unknown operation or revision, a retired revision or invalid input is
+recorded once as a permanent refusal, with zero adapter calls.
+A valid attempt records the checked contract and sends the intent's own input.
 Custom, stock and MCP-imported schemas meet the same subset, and one shared case manifest exercises
 all three paths. The Kernel package stays dependency-free.
 
@@ -77,11 +102,10 @@ SDK unchanged. It establishes no grants, consent, production admission or admiss
 and no result ingress, retry or settlement (K2.3). A refusal row is bookkeeping, not evidence. An
 operation check is finite but can be large, the legacy schema path is not lossless, and `npm test`
 does not run the contract package's own tests. [017](017-known-limitations.md) L-46–L-52 remain.
-`next_release: none`.
 
 **Accepted Effect intents in the private test mode.** K2.1 answered how an Outcome can retain its
 requested actions together with progress, while keeping a physical attempt separate from the request.
-The accepted branch now records immutable intents and same-Outcome wait bindings, returns the same
+K2.1 on main records immutable intents and same-Outcome wait bindings, returns the same
 receipt on exact replay, and attempts only committed intents behind a named test admission. It records
 each attempt before invoking the adapter, and a report changes only its original attempt row.
 Malformed or stale Outcomes create no intent and make no adapter call.
@@ -94,7 +118,7 @@ production admission, settlement, result ingress, durability or containment. Eff
 are inert, completion is refused while intents exist, and an adapter's handoff/failure is not proof
 of the external result. Fault-free acceptance is coherent; injected host faults retain L-28's
 no-rollback limit. [017](017-known-limitations.md) L-46–L-49 and the two open P3 follow-ups in
-[cleanup 01](work/K2.1/cleanup-01.md#open-review-follow-ups) remain. `next_release: none`.
+[cleanup 01](work/K2.1/cleanup-01.md#open-review-follow-ups) remain.
 
 **Answerable Outcome acceptance.** K1.2, completed by its cumulative correction, answered whether
 the Kernel can rule on an asynchronous Runtime's answer. The Kernel accepts the answer whole or
@@ -248,7 +272,8 @@ record binds the benchmark review, integration and both pins, verifies that the 
 unchanged, and retains a fresh-clone rerun with 12 in-scope PASS, zero invariant violations and the
 3 declared exclusions REFUSED. Review 01 independently checked those identities and reproduced the result.
 
-Status: independently accepted at H `a82b0afea8be963bee95aeb25e703d6ccd9982c8`; integrated at `7a685b1a` (PR #74) and owner-closed; K2.1's separate release was integrated at `4c66af47` (PR #76); no later packet is released. K1 milestone closure is recorded in the integration receipt.
+The owner closed K1 after the independently accepted gate at `a82b0afe` was integrated
+at `7a685b1a` (PR #74). The [receipt](work/K1.4-gate/integration-01.md) records that decision.
 Limits: this is offline, in-process evidence with a fake Driver on one Darwin arm64 host, under a
 cooperative-operator assumption. It establishes the reviewed rerun's declaration order, not the original
 capture's timing, and no K2/K4, real-Driver, persistence, isolation or model-quality result
@@ -484,13 +509,17 @@ obligations. The plan is accepted, integrated and owner-closed; it implements no
 
 ## The next few steps
 
-K1 is closed. K2.1 is integrated with a verified [receipt](work/K2.1/integration-01.md);
-the owner next discusses/closes its result. K2.2a, the operation contract, is integrated with a
-verified [receipt](work/K2.2/integration-01.md); the owner next discusses/closes its result. K2.2b, authority and admission, is released
-([release 02](work/K2.2/release-02.md)) and not started. The accepted benchmark E1 is available, with its three declared exclusions
-still assigned to K2.4's K2/E2 gate. Neither K2.1 nor K2.2a recaptures E1 or closes K2.
-The evidence.md rewrite remains a separate task after K1 closure. Earlier packets' separate
-owner-closure records and K1.3's supported-entry fixture confirmation remain as recorded.
+The owner’s next action is to merge the accepted branch manually. Verify the merge before
+recording integration, then discuss the result. K2.1 and K2.2a already have integration
+receipts and their separate owner discussions and closures remain unrecorded.
+
+The owner [plans a small packet](work/K2.2/owner-choice-b-03.md#decisions) before K2.3 to
+copy every host input, including caller and request, once at entry. It would cover reentry at
+every public entry and close the static check’s gap for required host members. That work and
+K2.3 remain unreleased. K2.3 covers settlement, uncertainty and completion.
+
+The benchmark has closed E1’s K1 work. Its K2 and K4 extensions remain open and E2 is planned.
+The three excluded schedules and D01-CHK-04 remain with K2.4. K2 stays open.
 
 Carry forward:
 - the historical Node 22.22.3 legacy Effect-test cancellation limitation, distinct from TOOLS-01's

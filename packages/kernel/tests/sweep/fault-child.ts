@@ -65,7 +65,7 @@ const ZONE_ROOT = resolve(SWEEP_ROOT, "../../src");
 const COORDINATOR = resolve(ZONE_ROOT, "coordinator.ts");
 const HARNESS = pathToFileURL(resolve(SWEEP_ROOT, "../harness.ts")).href;
 const INDEX = pathToFileURL(resolve(ZONE_ROOT, "index.ts")).href;
-const TEST_ADMISSION = pathToFileURL(resolve(ZONE_ROOT, "test-admission.ts")).href;
+const EFFECT_MODE = pathToFileURL(resolve(ZONE_ROOT, "effect-mode.ts")).href;
 const EFFECT_DISPATCH = pathToFileURL(resolve(ZONE_ROOT, "effect-dispatch.ts")).href;
 const SCENARIO_MODULE = pathToFileURL(resolve(SWEEP_ROOT, "fault-scenarios.ts")).href;
 
@@ -263,7 +263,7 @@ if (wrapMethod(arrayIteratorPrototype, "next", "ArrayIteratorPrototype.next")) i
 const kernelModule = (await import(INDEX)) as typeof import("../../src/index.ts");
 const harness = (await import(HARNESS)) as typeof import("../harness.ts");
 // K2.1: the internal Effect-mode modules, also imported through the wrappers.
-const testAdmission = (await import(TEST_ADMISSION)) as typeof import("../../src/test-admission.ts");
+const effectMode = (await import(EFFECT_MODE)) as typeof import("../../src/effect-mode.ts");
 const effectDispatch = (await import(EFFECT_DISPATCH)) as typeof import("../../src/effect-dispatch.ts");
 const { faultKit } = (await import(SCENARIO_MODULE)) as typeof import("./fault-scenarios.ts");
 type Scenario = import("./fault-scenarios.ts").Scenario;
@@ -282,7 +282,7 @@ const kit = faultKit(kernelModule, harness, {
     if (coverageSegments !== null) takeCoverage();
     armed = armedBeforeCallback;
   },
-}, { testAdmission, dispatch: effectDispatch });
+}, { effectMode, dispatch: effectDispatch });
 const model = sourceModel(COORDINATOR);
 const unnamedRefusal = kit.unnamedRefusal();
 const deliveryFailure = kit.deliveryFailure();

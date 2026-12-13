@@ -108,9 +108,13 @@ import type { ExecutionView, RefusalRecord } from "../../src/index.ts";
 
 /**
  * K2.1 adds `attemptEffect`, the facade's dispatcher, which is swept with its own complete decisions
- * (`attemptDecisions`) and is not part of the exit inventory, whose methods are the four below.
+ * (`attemptDecisions`) and is not part of the exit inventory, whose methods are the four below. K2.2b adds
+ * four facade controls, each swept with its own complete decisions (`controlDecisions`): consent,
+ * withdrawal, policy administration and the dispatch claim.
  */
-export type Control = "recoverExecution" | "reportProtocolFailure" | "requestTakeover" | "submitOutcome" | "attemptEffect";
+export type Control = "recoverExecution" | "reportProtocolFailure" | "requestTakeover" | "submitOutcome" | "attemptEffect" | FacadeControl;
+export type FacadeControl = "decideConsent" | "withdrawEffect" | "addPolicyRule" | "claimDispatch";
+export const FACADE_CONTROLS: readonly Control[] = ["decideConsent", "withdrawEffect", "addPolicyRule", "claimDispatch"];
 export const CONTROLS: readonly Control[] = ["recoverExecution", "reportProtocolFailure", "requestTakeover", "submitOutcome"];
 
 /** A zone stack frame: `file` relative to `packages/kernel/src/`. */
@@ -138,17 +142,18 @@ export interface State {
 
 /**
  * K2.1 (design 02 § 1): what an Effect-mode run shows of its Effects, observed before the K1 probes
- * except `probe`, which runs last: the facade's Effects view and pending list, the admission and adapter
- * calls made so far (setup included), and, for each Effect ID the scenario names, what `attemptEffect`
- * answers then, with the admission and adapter calls that probe made.
+ * except `probe`, which runs last: the facade's Effects view and pending list, the contract-port and
+ * adapter calls made so far (setup included), and, for each Effect ID the scenario names, what
+ * `attemptEffect` answers then under the setup's owner, with the port and adapter calls that probe made.
+ * K2.2b: the test admission is gone, so no call of it is counted.
  */
 export interface EffectsState {
-  /** K2.2a: the view also holds `refusals`, the recorded validation refusals. */
+  /** K2.2a: the view also holds `refusals`; K2.2b: `consents` and `withdrawals`. */
   readonly view: { readonly intents: readonly unknown[]; readonly bindings: readonly unknown[]; readonly attempts: readonly AttemptRow[]; readonly refusals?: readonly unknown[] };
   readonly pending: readonly unknown[];
   /** K2.2a: `checked` counts the operation-contract port's calls. */
-  readonly calls: { readonly checked?: number; readonly decided: number; readonly invoked: number };
-  readonly probe: readonly { readonly answer: unknown; readonly checked?: number; readonly decided: number; readonly invoked: number }[];
+  readonly calls: { readonly checked?: number; readonly invoked: number };
+  readonly probe: readonly { readonly answer: unknown; readonly checked?: number; readonly invoked: number }[];
 }
 
 export interface AttemptRow {
@@ -502,6 +507,11 @@ export const CHECKS = {
   attemptAnswer: (context: Context): boolean => {
     const returned = context.reference.returned;
     if (returned.kind !== "ok" || context.attemptAnswer === null) return false;
+    // K2.2b: the four facade controls declare their answers too.
+    if (context.control === "decideConsent") return (returned.value as { consent?: { decision?: string } }).consent?.decision === context.attemptAnswer;
+    if (context.control === "withdrawEffect") return context.attemptAnswer === "withdrawn" && (returned.value as { withdrawn?: boolean }).withdrawn === true;
+    if (context.control === "addPolicyRule") return context.attemptAnswer === "changed" && (returned.value as { changed?: boolean }).changed === true;
+    if (context.control === "claimDispatch") return context.attemptAnswer === "claimed" && typeof (returned.value as { epoch?: unknown }).epoch === "number";
     const answer = returned.value as { attempted: boolean; reason?: string };
     return context.attemptAnswer === "attempted" ? answer.attempted === true : answer.attempted === false && answer.reason === context.attemptAnswer;
   },
@@ -734,7 +744,7 @@ export function outcomeLadder(context: Context): { readonly step: OutcomeStep; r
             { ...current, setupGrant: s1.setupGrant },
             s1.effects === null
               ? {}
-              : { view: s1.effects.view, probe: s1.effects.probe.map(() => ({ answer: { attempted: false, reason: "not_committed" }, decided: 0, invoked: 0 })) },
+              : { view: s1.effects.view, probe: s1.effects.probe.map(() => ({ answer: { attempted: false, reason: "not_committed" }, checked: 0, invoked: 0 })) },
           ),
         );
         break;
@@ -856,6 +866,7 @@ const receiptOnly = (context: Context): State =>
 /** Judges one run. The caller formats the location into the message. */
 export function classify(context: Context, model: SourceModel, attempt: Attempt, ladder = outcomeLadder(context)): Verdict {
   if (context.control === "attemptEffect") return classifyAttempt(context, attempt);
+  if (FACADE_CONTROLS.includes(context.control)) return classifyAttempt(context, attempt, controlDecisions);
   const observed = attempt.observation;
   if (attempt.k > context.n) {
     if (!CHECKS.quietRepeat(attempt)) return fail("a fault fired past the reference count");
@@ -938,25 +949,25 @@ export function classify(context: Context, model: SourceModel, attempt: Attempt,
  * K2.1 (design 02 § 5): the complete decisions an `attemptEffect` run may leave when a fault fires at one
  * of its intercepted operations, from the no-call state `s0` and the uninjected decision. The attempt is
  * recorded before the adapter runs, the first report wins, a throw from the adapter or while building its
- * request is a `failed` report, an admission that throws withholds, and nothing is ever attempted twice.
+ * request is a `failed` report, and nothing is ever attempted twice.
  *
- * K2.2a (design A-01 §1.3): contract check 1 runs before the admission and check 2 after it. A fault at
- * or inside a check's call or the reading of its answer is an unusable answer: `contract_unavailable`,
- * nothing recorded, with that check's call counted or not. A refusal verdict is recorded once, after the
- * re-check; a fault before that record leaves nothing recorded. The decisions, by the port calls made:
+ * K2.2a (design A-01 §1.3): a fault at or inside the contract check's call or the reading of its answer
+ * is an unusable answer: `contract_unavailable`, nothing recorded, with that call counted or not. A
+ * refusal verdict is recorded once, after the re-check; a fault before that record leaves nothing.
  *
- * - `contract_unavailable`, `s0`, no port call or check 1's call: check 1 faulted;
- * - threw, `s0` with check 1's call: after check 1, before the admission;
- * - `contract_unavailable`, `s0` with the admission's call and check 2's call or not: check 2 faulted;
- * - threw, `s0` with the admission's call and both checks: after check 2, before the record;
+ * K2.2b (design B-01 §1.2, §1.7; owner choice B-01 decision 3): there is one check and no test admission.
+ * The commit decides policy and consent and forms the admission plan, whose receipt takes the next
+ * acceptance position; the arm appends the row, then advances the position, so a fault before the apply
+ * consumes no position and a recorded row always has its decision, receipt and position. The decisions:
  *
  * - the uninjected decision: the fault was contained without changing it (in a re-entrant inner call);
  * - `unknown_effect`, `s0`: the fault made the key unreadable (`observeOwn` contains it);
- * - threw, `s0`: the fault came before the admission callback;
- * - `withheld`, `s0`: the fault was the admission call itself, which fails closed;
- * - threw or `withheld`, `s0` with the admission's call: the fault came after the callback ran (or inside
- *   it) and before the attempt was recorded;
- * - threw, the row `pending` and the adapter not invoked: after the record, before the adapter;
+ * - threw, `s0`: the fault came before the contract check;
+ * - `contract_unavailable`, `s0`, with the check's call or not: the check faulted;
+ * - threw, `s0` with the check's call: after the check, before the admission was recorded (the commit's
+ *   policy decision, consent lookup, receipt or plan, or the apply before its append);
+ * - threw, the row `pending`, its position consumed and the adapter not invoked: after the record, before
+ *   the adapter;
  * - attempted with `failed`, the row failed with the fixed reason, the adapter not invoked: building the
  *   request faulted inside the adapter call's guard;
  * - attempted with `failed`, the adapter invoked: the adapter's report faulted;
@@ -970,34 +981,20 @@ export function attemptDecisions(context: Context, k: number): [string, Observat
   const out: [string, Observation][] = [
     ["a contained fault: the uninjected decision", context.reference],
     ["the key could not be read: unknown_effect, nothing recorded", { returned: { kind: "ok", value: { attempted: false, reason: "unknown_effect" } }, state: s0 }],
-    ["threw before the admission: the no-call state", { returned: threw(k), state: s0 }],
+    ["threw before the contract check: the no-call state", { returned: threw(k), state: s0 }],
   ];
   const before = s0.effects;
   const after = reference.effects;
   if (before === null || after === null) return out;
-  const withheld: Returned = { kind: "ok", value: { attempted: false, reason: "withheld" } };
   const unavailable: Returned = { kind: "ok", value: { attempted: false, reason: "contract_unavailable" } };
   // K2.2a: the port's calls so far, and the no-record states they leave.
   const checked = before.calls.checked ?? 0;
-  const calls = (checks: number, decided: number): EffectsState["calls"] => ({ checked: checked + checks, decided: before.calls.decided + decided, invoked: before.calls.invoked });
+  const calls = (checks: number): EffectsState["calls"] => ({ checked: checked + checks, invoked: before.calls.invoked });
   const madeChecks = (after.calls.checked ?? 0) - checked;
   if (madeChecks >= 1) {
-    out.push(["contract check 1 faulted before its call: contract_unavailable, nothing recorded", { returned: unavailable, state: withEffects(s0, { calls: calls(0, 0) }) }]);
-    out.push(["contract check 1's answer could not be read: contract_unavailable, nothing recorded", { returned: unavailable, state: withEffects(s0, { calls: calls(1, 0) }) }]);
-    out.push(["threw after contract check 1, before the admission", { returned: threw(k), state: withEffects(s0, { calls: calls(1, 0) }) }]);
-  }
-  const admittedCalls = { ...calls(1, 1) };
-  if (madeChecks >= 1) out.push(["the admission call faulted: withheld, nothing recorded", { returned: withheld, state: withEffects(s0, { calls: calls(1, 0) }) }]);
-  if (after.calls.decided === before.calls.decided + 1) {
-    const admitted = withEffects(s0, { calls: admittedCalls });
-    out.push(["threw after the admission, before the attempt was recorded", { returned: threw(k), state: admitted }]);
-    out.push(["the admission callback faulted inside: withheld, nothing recorded", { returned: withheld, state: admitted }]);
-    out.push(["contract check 2 faulted before its call: contract_unavailable, nothing recorded", { returned: unavailable, state: admitted }]);
-    if (madeChecks >= 2) {
-      const twice = withEffects(s0, { calls: calls(2, 1) });
-      out.push(["contract check 2's answer could not be read: contract_unavailable, nothing recorded", { returned: unavailable, state: twice }]);
-      out.push(["threw after contract check 2, before the attempt was recorded", { returned: threw(k), state: twice }]);
-    }
+    out.push(["the contract check faulted before its call: contract_unavailable, nothing recorded", { returned: unavailable, state: withEffects(s0, { calls: calls(0) }) }]);
+    out.push(["the contract check's answer could not be read: contract_unavailable, nothing recorded", { returned: unavailable, state: withEffects(s0, { calls: calls(1) }) }]);
+    out.push(["threw after the contract check, before the admission was recorded", { returned: threw(k), state: withEffects(s0, { calls: calls(1) }) }]);
   }
   // K2.2a: a refusal verdict, recorded after the re-check: a fault before the record leaves nothing.
   const refusalsBefore = before.view.refusals ?? [];
@@ -1007,14 +1004,17 @@ export function attemptDecisions(context: Context, k: number): [string, Observat
   if (refusalsAfter.length === refusalsBefore.length + 1) out.push(["threw after the refusal was recorded", { returned: threw(k), state: reference }]);
   const row = after.view.attempts.length === before.view.attempts.length + 1 ? after.view.attempts.at(-1) : undefined;
   if (row !== undefined) {
-    const recorded = (handoff: string, failure: string | null, invoked: number): State =>
-      withEffects(s0, {
+    // K2.2b: a recorded admission has consumed its acceptance position, so the next input's moves too.
+    const recorded = (handoff: string, failure: string | null, invoked: number): State => ({
+      ...withEffects(s0, {
         view: { ...before.view, attempts: [...before.view.attempts, { ...row, handoff, failure }] },
         pending: after.pending,
-        calls: { ...admittedCalls, checked: after.calls.checked ?? checked, invoked: before.calls.invoked + invoked },
+        calls: { checked: after.calls.checked ?? checked, invoked: before.calls.invoked + invoked },
         probe: after.probe,
-      });
-    const failed: Returned = { kind: "ok", value: { attempted: true, attemptId: row.attemptId, handoff: "failed" } };
+      }),
+      nextAcceptance: reference.nextAcceptance,
+    });
+    const failed: Returned = { kind: "ok", value: { attempted: true, attemptId: row.attemptId, handoff: "failed", receipt: row["receipt"] } };
     out.push(["threw after the attempt was recorded, before the adapter", { returned: threw(k), state: recorded("pending", null, 0) }]);
     out.push(["building the request faulted: failed, adapter not invoked", { returned: failed, state: recorded("failed", ADAPTER_FALLBACK, 0) }]);
     out.push(["the adapter's report faulted: failed", { returned: failed, state: recorded("failed", ADAPTER_FALLBACK, after.calls.invoked - before.calls.invoked) }]);
@@ -1024,7 +1024,42 @@ export function attemptDecisions(context: Context, k: number): [string, Observat
   return out;
 }
 
-function classifyAttempt(context: Context, attempt: Attempt): Verdict {
+/**
+ * K2.2b (design B-01 §1.1): the complete decisions of the four facade controls. Each forms one plan from
+ * Kernel data after its last observation and builds its answer before the apply, so a fault leaves the
+ * no-call state or the whole decision:
+ *
+ * - the uninjected decision: the fault was contained without changing it;
+ * - threw, `s0`: the fault came before the apply, or inside it before its one append or insert;
+ * - threw, the uninjected state: the fault came after the apply, while returning;
+ * - consent and withdrawal observe their request own fields only (`observeOwn` contains a fault): an
+ *   unreadable Execution ID is the unknown-destination refusal, an unreadable Effect ID `unknown_effect`,
+ *   and for consent an unreadable contract or decision `malformed_request`, each recording nothing;
+ * - a rule that could not be read is refused `unsupported_form` and changes nothing (`readPolicyRule`
+ *   contains a fault).
+ */
+export function controlDecisions(context: Context, k: number): [string, Observation][] {
+  const s0 = context.s0;
+  const out: [string, Observation][] = [
+    ["a contained fault: the uninjected decision", context.reference],
+    ["threw before the decision was applied: the no-call state", { returned: threw(k), state: s0 }],
+    ["threw after the decision was applied", { returned: threw(k), state: context.reference.state }],
+  ];
+  if (context.control === "decideConsent" || context.control === "withdrawEffect") {
+    const flag = context.control === "decideConsent" ? "accepted" : "withdrawn";
+    out.push(["the request's Execution could not be read: the unknown-destination refusal, nothing recorded", { returned: { kind: "err", refusal: context.unnamedRefusal }, state: s0 }]);
+    out.push(["the request's Effect could not be read: unknown_effect, nothing recorded", { returned: { kind: "ok", value: { [flag]: false, reason: "unknown_effect" } }, state: s0 }]);
+  }
+  if (context.control === "decideConsent") {
+    out.push(["the request's contract or decision could not be read: malformed_request, nothing recorded", { returned: { kind: "ok", value: { accepted: false, reason: "malformed_request" } }, state: s0 }]);
+  }
+  if (context.control === "addPolicyRule") {
+    out.push(["the rule could not be read: unsupported_form, nothing changed", { returned: { kind: "ok", value: { accepted: false, code: "unsupported_form", path: "" } }, state: s0 }]);
+  }
+  return out;
+}
+
+function classifyAttempt(context: Context, attempt: Attempt, decisions: (context: Context, k: number) => [string, Observation][] = attemptDecisions): Verdict {
   const observed = attempt.observation;
   if (attempt.k > context.n) {
     if (!CHECKS.quietRepeat(attempt)) return fail("a fault fired past the reference count");
@@ -1034,7 +1069,7 @@ function classifyAttempt(context: Context, attempt: Attempt): Verdict {
   if (!CHECKS.sameOperation(attempt, context.labels[attempt.k - 1])) {
     return fail(`this run's operation ${attempt.k} was ${attempt.fault?.label}, not the reference run's ${context.labels[attempt.k - 1]}`);
   }
-  for (const [kind, expected] of attemptDecisions(context, attempt.k)) {
+  for (const [kind, expected] of decisions(context, attempt.k)) {
     if (decided(expected, observed)) return pass(kind);
   }
   return fail("the attempt left a state no complete decision explains", differing(context.reference, observed));
@@ -1044,7 +1079,7 @@ function classifyAttempt(context: Context, attempt: Attempt): Verdict {
 export function checkContext(context: Context, model: SourceModel): string[] {
   const violations: string[] = [];
   const expect = context.expect;
-  if (context.control === "attemptEffect") {
+  if (context.control === "attemptEffect" || FACADE_CONTROLS.includes(context.control)) {
     if (!CHECKS.referenceKind(context) || !CHECKS.attemptAnswer(context)) {
       violations.push(`the uninjected attempt did not answer ${context.attemptAnswer}: ${JSON.stringify(context.reference.returned).slice(0, 300)}`);
     }

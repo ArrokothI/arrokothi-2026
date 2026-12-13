@@ -1,0 +1,1730 @@
+{
+  "version": 1,
+  "packet": "K2.2b",
+  "design": "docs/development/work/K2.2/design-b-01.md at 872950b57acc8cafa354bd04c23e9d8f871f03d0, as amended by owner-choice-b-01.md and design-check-b-01.md's DB01-CHK-01 to -05 and owner-choice-b-02.md",
+  "written": "Initial rows before the original runners. Review B-01 corrections and pair expectations committed before the revised runners. Review B-02 point H, exclusions and seven expectations precede the round 3 runners (owner choice B-03).",
+  "fixtures": {
+    "F0": "the kit's Effect-mode coordinator (catalog: publish_report revision 2); O1 = claimDispatch() (epoch 1); Execution E (tenant-a) created by author, first exchange dispatched, Outcome accepted at 3 proposing p0 = publish_report 2, input {reportRef: p0}, account acct-a; rule allow-report (allow publish_report) in tenant-a (version 1); no consent, no withdrawal; the next acceptance position is 4",
+    "F1": "F0 plus rule needs-consent (attenuate publish_report, consent required): version 2",
+    "author": "namespace app-a, scopes [tenant-a], controlScopes [tenant-a], cancelScopes [tenant-a]",
+    "approver": "author plus approveScopes [tenant-a]",
+    "kit": "the contract the kit catalog answers for publish_report 2; kit3 the one for revision 3",
+    "rules": "every rule has contract arrokothi.policy/k2.2b/1 and scope tenant-a unless stated; ruleIds are as named"
+  },
+  "points": {
+    "B": "before the call",
+    "K": "inside the key read (own accessor or Proxy trap)",
+    "C": "inside contract check 1 (the port's check), before it returns",
+    "I": "inside the adapter's invoke",
+    "A": "after the call returns",
+    "H": "Inside withdrawEffect or decideConsent while reading the caller for visibility, power or attribution. CS-NS rows exercise the namespace getter at attribution. B, K, C, I and A locate a control relative to attemptEffect."
+  },
+  "grammar": {
+    "fields": "ans; ctl; rows; vref; rec; cons; wd; ver; chk; inv; again; next, in this order",
+    "ans": "the attemptEffect answer: attempted:<handoff>@<receipt position> | already_attempted@<receipt position> | denied:<deny|no_allow|attenuation>:<sorted rule IDs, comma-separated> | consent_required:<contract label> | consent_denied@<position> | the bare reason",
+    "ctl": "the control answers in order, '|'-separated: v<n> (policy changed) | same@v<n> (identical re-add) | unknown_rule | wd@<pos> | wd-repeat@<pos> (same record object) | may_have_acted@<receipt position> | approve@<pos> | deny@<pos> | repeat:<decision>@<pos> (same record object) | epoch<n> | input@<pos> | cancelled@<pos> | not-run | a bare reason | a nested attempt's answer; '-' when none",
+    "rows": "attempt rows of the Execution",
+    "vref": "K2.2a validation refusal rows",
+    "rec": "the first attempt row's evidence: v<policy version>/<allows>/<attenuations>/<consent position or ->; '-' when none",
+    "cons": "consent record positions; wd: withdrawal record positions; '-' when none",
+    "ver": "tenant-a's policy version",
+    "chk": "operation-contract port calls during the case, before again",
+    "inv": "adapter calls during the case, before again",
+    "again": "one more attemptEffect(O1, p0) after the case",
+    "next": "the acceptance position of a probe input submitted last, or ended when the Execution is terminal",
+    "RV-PAIR": "After next in the string: snapshots after each control, at adapter entry if reached, after return and after again plus late withdrawal if admitted. Each shows Execution version delta since previous snapshot / next position / policy version with + for full F1 or - for needs-consent only / dispatch epoch. Compare full rules, retained control records, pending then handed-off row, original attempt ID and identical receipt across answer, row, duplicate and late withdrawal. Calls are cumulative checks/invocations after follow-up.",
+    "CS-NS F0": "At H one namespace read makes the inner call. Record inner|outer answers, Execution version deltas inner/outer, next acceptance position after each, and total port/adapter calls. Compare Execution, Effect and pending snapshots immediately after the inner call and after the outer return. Only the inner call writes."
+  },
+  "exclusions": [
+    "RV-PAIR: mixed locations (the two controls at different points)",
+    "RV-PAIR: pairs containing DENY, NARROW, CORRECT, CANCEL or CONSENT-DENY",
+    "RV-PAIR: sequences of three or more controls",
+    "all: cross-process, durable or multi-coordinator dispatch (K3)",
+    "all: asynchronous interleavings",
+    "H: one synchronous nested call at depth one on the same Execution and Effect. No multiple calls per getter, deeper nesting, mixed points or request/key accessor reentry.",
+    "H: only the listed CS-NS schedules on authorized callers. No visibility or power getter coverage claimed here, no other outer entries, no nested validation refusal, policy change, takeover or deadline.",
+    "design §4's CS-APPROVE-{B,K,C} and CS-CDENY-C are the matrix cells RV-APPROVE-{B,K,C} and RV-CONSENT-DENY-C"
+  ],
+  "rows": {
+    "RV-REVOKE-B": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:no_allow:; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+    },
+    "RV-REVOKE-K": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:no_allow:; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+    },
+    "RV-REVOKE-C": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:no_allow:; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+    },
+    "RV-REVOKE-I": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4 under version 1; the later control moves the version to 2 and changes no attempt; a second attempt answers already_attempted with the same receipt",
+      "observation": "ans=attempted:handed_off@4; ctl=v2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=2; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-REVOKE-A": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4 under version 1; the later control moves the version to 2 and changes no attempt; a second attempt answers already_attempted with the same receipt",
+      "observation": "ans=attempted:handed_off@4; ctl=v2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=2; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-DENY-B": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(deny-report: deny publish_report), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:deny:deny-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:deny:deny-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:deny:deny-report; next=4"
+    },
+    "RV-DENY-K": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(deny-report: deny publish_report), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:deny:deny-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:deny:deny-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:deny:deny-report; next=4"
+    },
+    "RV-DENY-C": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(deny-report: deny publish_report), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:deny:deny-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:deny:deny-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:deny:deny-report; next=4"
+    },
+    "RV-DENY-I": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(deny-report: deny publish_report), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4 under version 1; the later control moves the version to 2 and changes no attempt; a second attempt answers already_attempted with the same receipt",
+      "observation": "ans=attempted:handed_off@4; ctl=v2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=2; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-DENY-A": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(deny-report: deny publish_report), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4 under version 1; the later control moves the version to 2 and changes no attempt; a second attempt answers already_attempted with the same receipt",
+      "observation": "ans=attempted:handed_off@4; ctl=v2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=2; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-NARROW-B": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(narrow-report: attenuate publish_report to accounts [acct-b]), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:attenuation:narrow-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:attenuation:narrow-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:attenuation:narrow-report; next=4"
+    },
+    "RV-NARROW-K": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(narrow-report: attenuate publish_report to accounts [acct-b]), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:attenuation:narrow-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:attenuation:narrow-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:attenuation:narrow-report; next=4"
+    },
+    "RV-NARROW-C": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(narrow-report: attenuate publish_report to accounts [acct-b]), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "answer denied:attenuation:narrow-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
+      "observation": "ans=denied:attenuation:narrow-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:attenuation:narrow-report; next=4"
+    },
+    "RV-NARROW-I": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(narrow-report: attenuate publish_report to accounts [acct-b]), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4 under version 1; the later control moves the version to 2 and changes no attempt; a second attempt answers already_attempted with the same receipt",
+      "observation": "ans=attempted:handed_off@4; ctl=v2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=2; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-NARROW-A": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "addPolicyRule(narrow-report: attenuate publish_report to accounts [acct-b]), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4 under version 1; the later control moves the version to 2 and changes no attempt; a second attempt answers already_attempted with the same receipt",
+      "observation": "ans=attempted:handed_off@4; ctl=v2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=2; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-WITHDRAW-B": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect(author, p0), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the withdrawal is recorded at 4; the attempt answers withdrawn at entry, before any port call; no attempt row",
+      "observation": "ans=withdrawn; ctl=wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=1; chk=0; inv=0; again=withdrawn; next=5"
+    },
+    "RV-WITHDRAW-K": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect(author, p0), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the withdrawal is recorded at 4; the attempt answers withdrawn at entry, before any port call; no attempt row",
+      "observation": "ans=withdrawn; ctl=wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=1; chk=0; inv=0; again=withdrawn; next=5"
+    },
+    "RV-WITHDRAW-C": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect(author, p0), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the withdrawal is recorded at 4; the attempt answers withdrawn at the commit after check 1; no attempt row",
+      "observation": "ans=withdrawn; ctl=wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=1; chk=1; inv=0; again=withdrawn; next=5"
+    },
+    "RV-WITHDRAW-I": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect(author, p0), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4; the withdrawal answers may_have_acted with the attempt's receipt and records nothing",
+      "observation": "ans=attempted:handed_off@4; ctl=may_have_acted@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-WITHDRAW-A": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect(author, p0), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4; the withdrawal answers may_have_acted with the attempt's receipt and records nothing",
+      "observation": "ans=attempted:handed_off@4; ctl=may_have_acted@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-CORRECT-B": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "submitInput(author, requestKey \"correction\", kind \"application.note\"), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the correction is ordinary input at 4 and retracts nothing; the Effect is admitted at 5",
+      "observation": "ans=attempted:handed_off@5; ctl=input@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "RV-CORRECT-K": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "submitInput(author, requestKey \"correction\", kind \"application.note\"), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the correction is ordinary input at 4 and retracts nothing; the Effect is admitted at 5",
+      "observation": "ans=attempted:handed_off@5; ctl=input@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "RV-CORRECT-C": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "submitInput(author, requestKey \"correction\", kind \"application.note\"), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the correction is ordinary input at 4 and retracts nothing; the Effect is admitted at 5",
+      "observation": "ans=attempted:handed_off@5; ctl=input@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "RV-CORRECT-I": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "submitInput(author, requestKey \"correction\", kind \"application.note\"), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4; the correction is ordinary input at 5 and retracts nothing",
+      "observation": "ans=attempted:handed_off@4; ctl=input@5; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=6"
+    },
+    "RV-CORRECT-A": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "submitInput(author, requestKey \"correction\", kind \"application.note\"), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4; the correction is ordinary input at 5 and retracts nothing",
+      "observation": "ans=attempted:handed_off@4; ctl=input@5; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=6"
+    },
+    "RV-APPROVE-B": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, approve), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the approval is accepted at 4; the commit sees it and admits at 5, citing consent position 4",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "RV-APPROVE-K": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, approve), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the approval is accepted at 4; the commit sees it and admits at 5, citing consent position 4",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "RV-APPROVE-C": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, approve), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the approval is accepted at 4; the commit sees it and admits at 5, citing consent position 4",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "RV-APPROVE-I": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, approve), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "unreachable: without consent there is no admission, so the adapter never runs and the control never runs",
+      "observation": "ans=consent_required:kit; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+    },
+    "RV-APPROVE-A": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, approve), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "consent_required; the later approval is accepted at 4; the next attempt admits at 5",
+      "observation": "ans=consent_required:kit; ctl=approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=attempted:handed_off@5; next=6"
+    },
+    "RV-CONSENT-DENY-B": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, deny), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the denial is accepted at 4; the commit answers consent_denied citing it",
+      "observation": "ans=consent_denied@4; ctl=deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
+    },
+    "RV-CONSENT-DENY-K": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, deny), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the denial is accepted at 4; the commit answers consent_denied citing it",
+      "observation": "ans=consent_denied@4; ctl=deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
+    },
+    "RV-CONSENT-DENY-C": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, deny), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the denial is accepted at 4; the commit answers consent_denied citing it",
+      "observation": "ans=consent_denied@4; ctl=deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
+    },
+    "RV-CONSENT-DENY-I": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, deny), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "unreachable, as APPROVE at I",
+      "observation": "ans=consent_required:kit; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+    },
+    "RV-CONSENT-DENY-A": {
+      "criterion": "K22b-4",
+      "setup": "F1",
+      "controls": "decideConsent(approver, p0, kit contract, deny), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "consent_required; the later denial is accepted at 4; the next attempt answers consent_denied",
+      "observation": "ans=consent_required:kit; ctl=deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
+    },
+    "RV-CANCEL-B": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "cancelExecution(author), before attemptEffect; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the cancellation takes position 4; the attempt answers execution_ended; nothing recorded",
+      "observation": "ans=execution_ended; ctl=cancelled@4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=execution_ended; next=ended"
+    },
+    "RV-CANCEL-K": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "cancelExecution(author), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the cancellation takes position 4; the attempt answers execution_ended; nothing recorded",
+      "observation": "ans=execution_ended; ctl=cancelled@4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=execution_ended; next=ended"
+    },
+    "RV-CANCEL-C": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "cancelExecution(author), inside the operation-contract port's check, before it returns the catalog's valid answer (point C); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "the cancellation takes position 4; the attempt answers execution_ended; nothing recorded",
+      "observation": "ans=execution_ended; ctl=cancelled@4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=1; inv=0; again=execution_ended; next=ended"
+    },
+    "RV-CANCEL-I": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "cancelExecution(author), inside the adapter's invoke, before it reports handedOff (point I); then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4; the cancellation at 5 changes no attempt; later attempts answer execution_ended",
+      "observation": "ans=attempted:handed_off@4; ctl=cancelled@5; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=execution_ended; next=ended"
+    },
+    "RV-CANCEL-A": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "cancelExecution(author), after attemptEffect returns; then attemptEffect(O1, p0) unless it already ran",
+      "expect": "admitted at 4; the cancellation at 5 changes no attempt; later attempts answer execution_ended",
+      "observation": "ans=attempted:handed_off@4; ctl=cancelled@5; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=execution_ended; next=ended"
+    },
+    "DE-CLAIM-B": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), before attemptEffect",
+      "expect": "the claim supersedes O1; the attempt answers stale_dispatcher at entry, before any port call; nothing recorded, adapter not called",
+      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+    },
+    "DE-CLAIM-K": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), inside the key's own executionId accessor (point K)",
+      "expect": "the claim supersedes O1; the attempt answers stale_dispatcher at entry, before any port call; nothing recorded, adapter not called",
+      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+    },
+    "DE-CLAIM-C": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), inside the operation-contract port's check, before it returns the catalog's valid answer (point C)",
+      "expect": "the claim supersedes O1; the attempt answers stale_dispatcher at the commit; nothing recorded, adapter not called",
+      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=1; inv=0; again=stale_dispatcher; next=4"
+    },
+    "DE-CLAIM-I": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), inside the adapter's invoke, before it reports handedOff (point I)",
+      "expect": "admitted at 4 under epoch 1; the claim changes no attempt; O1 is refused afterwards (again: stale_dispatcher)",
+      "observation": "ans=attempted:handed_off@4; ctl=epoch2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=stale_dispatcher; next=5"
+    },
+    "DE-CLAIM-A": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), after attemptEffect returns",
+      "expect": "admitted at 4 under epoch 1; the claim changes no attempt; O1 is refused afterwards (again: stale_dispatcher)",
+      "observation": "ans=attempted:handed_off@4; ctl=epoch2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=stale_dispatcher; next=5"
+    },
+    "RV-REVOKE-K-EFFECT": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside the key's own effectId accessor",
+      "expect": "as RV-REVOKE-K: every read inside K completes before the entry checks",
+      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+    },
+    "DE-CLAIM-K-EFFECT": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), inside the key's own effectId accessor",
+      "expect": "as DE-CLAIM-K",
+      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+    },
+    "RV-REVOKE-K-PROXY-DESC": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside a Proxy key's getOwnPropertyDescriptor trap for executionId",
+      "expect": "as RV-REVOKE-K: every read inside K completes before the entry checks",
+      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+    },
+    "DE-CLAIM-K-PROXY-DESC": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), inside a Proxy key's getOwnPropertyDescriptor trap for executionId",
+      "expect": "as DE-CLAIM-K",
+      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+    },
+    "RV-REVOKE-K-PROXY-GET": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside a Proxy key's get trap for effectId",
+      "expect": "as RV-REVOKE-K: every read inside K completes before the entry checks",
+      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+    },
+    "DE-CLAIM-K-PROXY-GET": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch(), inside a Proxy key's get trap for effectId",
+      "expect": "as DE-CLAIM-K",
+      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+    },
+    "RV-REVOKE-C-REFUSAL": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule inside check; the check answers invalid_input",
+      "expect": "a validation refusal verdict is recorded (K2.2a, no position); policy is not consulted",
+      "observation": "ans=refused; ctl=v2; rows=0; vref=1; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=refused; next=4"
+    },
+    "RV-WITHDRAW-C-REFUSAL": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect inside check; the check answers invalid_input",
+      "expect": "the refusal's recheck sees the withdrawal: withdrawn, no refusal row",
+      "observation": "ans=withdrawn; ctl=wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=1; chk=1; inv=0; again=withdrawn; next=5"
+    },
+    "DE-CLAIM-C-REFUSAL": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch inside check; the check answers invalid_input",
+      "expect": "the refusal's recheck sees the superseded owner: stale_dispatcher, no refusal row",
+      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=1; inv=0; again=stale_dispatcher; next=4"
+    },
+    "RV-REVOKE-C-UNUSABLE": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "removePolicyRule inside check; the check answers null once, then the catalog's answer",
+      "expect": "contract_unavailable, nothing recorded; again: denied no_allow",
+      "observation": "ans=contract_unavailable; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+    },
+    "RV-WITHDRAW-C-UNUSABLE": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect inside check; the check answers null once",
+      "expect": "contract_unavailable, nothing admitted; the withdrawal stands",
+      "observation": "ans=contract_unavailable; ctl=wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=1; chk=1; inv=0; again=withdrawn; next=5"
+    },
+    "DE-CLAIM-C-UNUSABLE": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch inside check; the check answers null once",
+      "expect": "contract_unavailable (before the commit), no admission, no call; again: stale_dispatcher",
+      "observation": "ans=contract_unavailable; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=1; inv=0; again=stale_dispatcher; next=4"
+    },
+    "RV-NEST-SAME-C": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0) inside p0's check",
+      "expect": "the inner call answers admission_in_progress; the outer admits at 4",
+      "observation": "ans=attempted:handed_off@4; ctl=admission_in_progress; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-NEST-OTHER-C": {
+      "criterion": "K22b-4",
+      "setup": "F0 with a second Effect p1 (account acct-a) in the same Outcome",
+      "controls": "attemptEffect(O1, p1) inside p0's check",
+      "expect": "the inner admits p1 at 4 (its own check); the outer admits p0 at 5",
+      "observation": "ans=attempted:handed_off@5; ctl=attempted:handed_off@4; rows=2; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=2; inv=2; again=already_attempted@5; next=6"
+    },
+    "RV-NEST-SAME-I": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0) inside p0's invoke",
+      "expect": "the inner call answers already_attempted with the same receipt",
+      "observation": "ans=attempted:handed_off@4; ctl=already_attempted@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "RV-PAIR.REVOKE.REVOKE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); removePolicyRule(\"tenant-a\", \"allow-report\")",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=denied:no_allow:; ctl=v3|unknown_rule; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=4; trace=0/4/3-/1|0/4/3-/1|0/4/3-/1|0/4/3-/1; late=-; calls=2/0"
+    },
+    "RV-PAIR.REVOKE.REGRANT": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); addPolicyRule(allow-report with exactly its original content)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=consent_required:kit; ctl=v3|v4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=4; chk=1; inv=0; again=consent_required:kit; next=4; trace=0/4/3-/1|0/4/4+/1|0/4/4+/1|0/4/4+/1; late=-; calls=2/0"
+    },
+    "RV-PAIR.REVOKE.WITHDRAW": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); withdrawEffect(author, p0)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=withdrawn; ctl=v3|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=3; chk=1; inv=0; again=withdrawn; next=5; trace=0/4/3-/1|1/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=1/0"
+    },
+    "RV-PAIR.REVOKE.APPROVE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); decideConsent(approver, p0, kit contract, approve)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=denied:no_allow:; ctl=v3|approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=5; trace=0/4/3-/1|1/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=2/0"
+    },
+    "RV-PAIR.REVOKE.CLAIM": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: removePolicyRule(\"tenant-a\", \"allow-report\"); claimDispatch()",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=v3|epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/3-/1|0/4/3-/2|0/4/3-/2|0/4/3-/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.REGRANT.REVOKE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); removePolicyRule(\"tenant-a\", \"allow-report\")",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=denied:no_allow:; ctl=same@v2|v3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=4; trace=0/4/2+/1|0/4/3-/1|0/4/3-/1|0/4/3-/1; late=-; calls=2/0"
+    },
+    "RV-PAIR.REGRANT.REGRANT": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); addPolicyRule(allow-report with exactly its original content)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=consent_required:kit; ctl=same@v2|same@v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4; trace=0/4/2+/1|0/4/2+/1|0/4/2+/1|0/4/2+/1; late=-; calls=2/0"
+    },
+    "RV-PAIR.REGRANT.WITHDRAW": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); withdrawEffect(author, p0)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=withdrawn; ctl=same@v2|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=0/4/2+/1|1/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
+    },
+    "RV-PAIR.REGRANT.APPROVE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); decideConsent(approver, p0, kit contract, approve)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=attempted:handed_off@5; ctl=same@v2|approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6; trace=0/4/2+/1|1/5/2+/1|1/6/2+/1|1/6/2+/1|0/6/2+/1; late=same; calls=1/1"
+    },
+    "RV-PAIR.REGRANT.CLAIM": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: addPolicyRule(allow-report with exactly its original content); claimDispatch()",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=same@v2|epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/1|0/4/2+/2|0/4/2+/2|0/4/2+/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.WITHDRAW.REVOKE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: withdrawEffect(author, p0); removePolicyRule(\"tenant-a\", \"allow-report\")",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=withdrawn; ctl=wd@4|v3; rows=0; vref=0; rec=-; cons=-; wd=4; ver=3; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=1/0"
+    },
+    "RV-PAIR.WITHDRAW.REGRANT": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: withdrawEffect(author, p0); addPolicyRule(allow-report with exactly its original content)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=withdrawn; ctl=wd@4|same@v2; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
+    },
+    "RV-PAIR.WITHDRAW.WITHDRAW": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: withdrawEffect(author, p0); withdrawEffect(author, p0)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=withdrawn; ctl=wd@4|wd-repeat@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
+    },
+    "RV-PAIR.WITHDRAW.APPROVE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: withdrawEffect(author, p0); decideConsent(approver, p0, kit contract, approve)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=withdrawn; ctl=wd@4|withdrawn; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=withdrawn; next=5; trace=1/5/2+/1|0/5/2+/1|0/5/2+/1|0/5/2+/1; late=-; calls=1/0"
+    },
+    "RV-PAIR.WITHDRAW.CLAIM": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: withdrawEffect(author, p0); claimDispatch()",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=wd@4|epoch2; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=1/5/2+/1|0/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.APPROVE.REVOKE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); removePolicyRule(\"tenant-a\", \"allow-report\")",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=denied:no_allow:; ctl=approve@4|v3; rows=0; vref=0; rec=-; cons=4; wd=-; ver=3; chk=1; inv=0; again=denied:no_allow:; next=5; trace=1/5/2+/1|0/5/3-/1|0/5/3-/1|0/5/3-/1; late=-; calls=2/0"
+    },
+    "RV-PAIR.APPROVE.REGRANT": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); addPolicyRule(allow-report with exactly its original content)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4|same@v2; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6; trace=1/5/2+/1|0/5/2+/1|1/6/2+/1|1/6/2+/1|0/6/2+/1; late=same; calls=1/1"
+    },
+    "RV-PAIR.APPROVE.WITHDRAW": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); withdrawEffect(author, p0)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=withdrawn; ctl=approve@4|wd@5; rows=0; vref=0; rec=-; cons=4; wd=5; ver=2; chk=1; inv=0; again=withdrawn; next=6; trace=1/5/2+/1|1/6/2+/1|0/6/2+/1|0/6/2+/1; late=-; calls=1/0"
+    },
+    "RV-PAIR.APPROVE.APPROVE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); decideConsent(approver, p0, kit contract, approve)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4|repeat:approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6; trace=1/5/2+/1|0/5/2+/1|1/6/2+/1|1/6/2+/1|0/6/2+/1; late=same; calls=1/1"
+    },
+    "RV-PAIR.APPROVE.CLAIM": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: decideConsent(approver, p0, kit contract, approve); claimDispatch()",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=approve@4|epoch2; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=1/5/2+/1|0/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.CLAIM.REVOKE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: claimDispatch(); removePolicyRule(\"tenant-a\", \"allow-report\")",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=epoch2|v3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=3; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/2|0/4/3-/2|0/4/3-/2|0/4/3-/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.CLAIM.REGRANT": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: claimDispatch(); addPolicyRule(allow-report with exactly its original content)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=epoch2|same@v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/2|0/4/2+/2|0/4/2+/2|0/4/2+/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.CLAIM.WITHDRAW": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: claimDispatch(); withdrawEffect(author, p0)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=epoch2|wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=0/4/2+/2|1/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.CLAIM.APPROVE": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: claimDispatch(); decideConsent(approver, p0, kit contract, approve)",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=epoch2|approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=5; trace=0/4/2+/2|1/5/2+/2|0/5/2+/2|0/5/2+/2; late=-; calls=1/0"
+    },
+    "RV-PAIR.CLAIM.CLAIM": {
+      "criterion": "K22b-4/K22b-5",
+      "setup": "F1",
+      "controls": "inside p0's check, in order: claimDispatch(); claimDispatch()",
+      "expect": "both control answers, the outer answer and every retained fact as the observation states (bounded pair search; not exhaustive multi-control coverage)",
+      "observation": "ans=stale_dispatcher; ctl=epoch2|epoch3; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=stale_dispatcher; next=4; trace=0/4/2+/2|0/4/2+/3|0/4/2+/3|0/4/2+/3; late=-; calls=1/0"
+    },
+    "DE-STALE-REUSE": {
+      "criterion": "K22b-5",
+      "setup": "F0 with a second Effect p1",
+      "controls": "claimDispatch() gives O2; then attemptEffect(O1, p0), attemptEffect(O1, p1), attemptEffect(O2, p0)",
+      "expect": "O1 is refused for every Effect from the claim on; O2 admits",
+      "observation": "old=stale_dispatcher|stale_dispatcher; new=attempted:handed_off@4; chk=1; inv=1"
+    },
+    "DE-NONE": {
+      "criterion": "K22b-5",
+      "setup": "F0 but no claimDispatch ever made",
+      "controls": "attemptEffect with a forged frozen { epoch: 1 }, with undefined and with null",
+      "expect": "no owner is current before the first claim: stale_dispatcher each time, no port or adapter call",
+      "observation": "answers=stale_dispatcher|stale_dispatcher|stale_dispatcher; chk=0; inv=0; pending=1"
+    },
+    "DE-NEW-OWNER": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0); claimDispatch() gives O2; attemptEffect(O2, p0)",
+      "expect": "the new owner gets already_attempted with the original attempt ID and receipt object",
+      "observation": "first=attempted:handed_off@4; claim=epoch2; second=already_attempted@4; same-attempt=yes; same-receipt=yes; inv=1"
+    },
+    "DE-EPOCH": {
+      "criterion": "K22b-5",
+      "setup": "an Effect-mode coordinator, no Execution",
+      "controls": "claimDispatch() three times",
+      "expect": "epochs 1, 2, 3; three distinct frozen owners; only the last is current",
+      "observation": "epochs=1,2,3; distinct=yes; frozen=yes"
+    },
+    "DE-PENDING": {
+      "criterion": "K22b-5",
+      "setup": "F0",
+      "controls": "claimDispatch() gives O2; attemptEffect(O1, p0)",
+      "expect": "a stale attempt records nothing and leaves the Effect pending",
+      "observation": "ans=stale_dispatcher; pending=1; rows=0"
+    },
+    "AD-1": {
+      "criterion": "K22b-1",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0)",
+      "expect": "one row with every admission field; the answer's receipt is the row's receipt object; dispatchEpoch is not in the view",
+      "observation": "keys=attemptId,consent,contract,effectId,evidence,failure,handoff,ordinal,policy,receipt; ordinal=1; contract=kit; policy=tenant-a/v1/allow-report/-; consent=-; receipt=effect_admission/adm:execution-5:app-a8:tenant-a9:report-17:4/4; handoff=handed_off; failure=-; evidence=none; answer-receipt-same=yes"
+    },
+    "AD-2": {
+      "criterion": "K22b-1",
+      "setup": "the fault sweep's eleven K2.2b scenarios (fault-scenarios.ts), each judged by its complete decisions (fault-oracle.ts)",
+      "controls": "a fault injected at every intercepted operation of each scenario's call",
+      "expect": "no consumed acceptance position without its retained fact, no admitted row without its decision and receipt, no adapter call before a successful apply (within L-28)",
+      "observation": "scenarios=11; violations=0"
+    },
+    "AD-3": {
+      "criterion": "K22b-1",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0) twice",
+      "expect": "the duplicate answers already_attempted with the same attempt ID and the same receipt object, and consumes no position",
+      "observation": "first=attempted:handed_off@4; second=already_attempted@4; same-attempt=yes; same-receipt=yes; next=5; inv=1"
+    },
+    "AD-4A": {
+      "criterion": "K22b-1",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0); submitInput; dispatch",
+      "expect": "positions: Outcome 3, admission 4, input 5, dispatch 6",
+      "observation": "outcome=3; admission=4; input=5; dispatch=6"
+    },
+    "AD-4B": {
+      "criterion": "K22b-1",
+      "setup": "F1",
+      "controls": "decideConsent approve; attemptEffect(O1, p0); submitInput; dispatch",
+      "expect": "positions: Outcome 3, consent 4, admission 5, input 6, dispatch 7",
+      "observation": "outcome=3; consent=4; admission=5; input=6; dispatch=7"
+    },
+    "AD-5": {
+      "criterion": "K22b-1",
+      "setup": "F1",
+      "controls": "decideConsent approve; attemptEffect(O1, p0)",
+      "expect": "the row cites the approval's position, and that record is an approval of this Effect and contract",
+      "observation": "row-consent=4; record=approve/p0/kit/4; match=yes"
+    },
+    "AD-6": {
+      "criterion": "K22b-1",
+      "setup": "the internal test factory",
+      "controls": "createTestEffectCoordinator with an admission member; inspect effect-mode.ts's exports",
+      "expect": "a stale admission configuration is a RangeError; no test admission remains",
+      "observation": "admission-config=RangeError; exports=createTestEffectCoordinator"
+    },
+    "AD-7.DENIED-DENY": {
+      "criterion": "K22b-1",
+      "setup": "F0 plus deny-report",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "denied:deny:deny-report: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=denied:deny:deny-report; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.DENIED-NO-ALLOW": {
+      "criterion": "K22b-1",
+      "setup": "F0 without allow-report",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "denied:no_allow:: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=denied:no_allow:; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.DENIED-ATTENUATION": {
+      "criterion": "K22b-1",
+      "setup": "F0 plus narrow-report",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "denied:attenuation:narrow-report: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=denied:attenuation:narrow-report; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.CONSENT-REQUIRED": {
+      "criterion": "K22b-1",
+      "setup": "F1",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "consent_required:kit: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=consent_required:kit; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.CONSENT-DENIED": {
+      "criterion": "K22b-1",
+      "setup": "F1 with a consent denial already at 4",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "consent_denied@4: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=consent_denied@4; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.WITHDRAWN": {
+      "criterion": "K22b-1",
+      "setup": "F0 with a withdrawal already at 4",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "withdrawn: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=withdrawn; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.STALE": {
+      "criterion": "K22b-1",
+      "setup": "F0 after a second claim",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "stale_dispatcher: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=stale_dispatcher; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.UNAVAILABLE": {
+      "criterion": "K22b-1",
+      "setup": "F0 with a port that throws",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "contract_unavailable: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=contract_unavailable; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.REFUSED": {
+      "criterion": "K22b-1",
+      "setup": "F0 with a port that answers invalid_input",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "refused: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=refused; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.UNKNOWN": {
+      "criterion": "K22b-1",
+      "setup": "F0, an Effect ID of another Execution",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "unknown_effect: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=unknown_effect; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.ENDED": {
+      "criterion": "K22b-1",
+      "setup": "F0 cancelled at 4",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "execution_ended: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=execution_ended; rows=0; positions=+0; inv=0"
+    },
+    "AD-7.IN-PROGRESS": {
+      "criterion": "K22b-1",
+      "setup": "F0; the same Effect attempted inside its own check, measured around that inner call",
+      "controls": "attemptEffect, then a probe input",
+      "expect": "admission_in_progress: no attempt row and no acceptance position consumed by the attempt",
+      "observation": "ans=admission_in_progress; rows=0; positions=+0; inv=0"
+    },
+    "AD-8": {
+      "criterion": "K22b-1",
+      "setup": "F0 with an adapter that keeps its report capability and reports nothing",
+      "controls": "attemptEffect(O1, p0); later report.handedOff(); then a probe input",
+      "expect": "an adapter report consumes no acceptance position",
+      "observation": "ans=attempted:pending@4; report=handed_off; next=5"
+    },
+    "AD-9": {
+      "criterion": "K22b-1",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0); submitInput; dispatch; replay the Outcome; cancelExecution; replay again",
+      "expect": "the Outcome receipt object is preserved on replay after admission, later exchanges and cancellation, and in the intent view",
+      "observation": "replay-after-exchange=same; replay-after-cancel=same; intent-receipt=same; admission-receipt-distinct=yes"
+    },
+    "PG-PERM.setup": {
+      "criterion": "K22b-2",
+      "setup": "a catalog declaring publish_report 2 and 3 and archive_report 2; rules A1, A2, T1, T2, D1, X1 (design §4)",
+      "controls": "every one of the 720 insertion orders on a fresh coordinator",
+      "expect": "X1 is refused wherever it falls; the scope version ends at 5; 720 distinct valid orders ran",
+      "observation": "x1=unknown_policy_contract; ver=5; orders=720"
+    },
+    "PG-PERM.q1": {
+      "criterion": "K22b-2",
+      "setup": "PG-PERM.setup",
+      "controls": "in every order, attempt account a, revision 2",
+      "expect": "one identical answer and record in all 720 orders",
+      "observation": "admitted allows=A1 att=T1,T2 ver=5; orders=720"
+    },
+    "PG-PERM.q2": {
+      "criterion": "K22b-2",
+      "setup": "PG-PERM.setup",
+      "controls": "in every order, attempt account b, revision 2",
+      "expect": "one identical answer and record in all 720 orders",
+      "observation": "denied deny D1; orders=720"
+    },
+    "PG-PERM.q3": {
+      "criterion": "K22b-2",
+      "setup": "PG-PERM.setup",
+      "controls": "in every order, attempt account c, revision 2",
+      "expect": "one identical answer and record in all 720 orders",
+      "observation": "denied attenuation T2; orders=720"
+    },
+    "PG-PERM.q4": {
+      "criterion": "K22b-2",
+      "setup": "PG-PERM.setup",
+      "controls": "in every order, attempt account d, revision 2",
+      "expect": "one identical answer and record in all 720 orders",
+      "observation": "denied no_allow -; orders=720"
+    },
+    "PG-PERM.q5": {
+      "criterion": "K22b-2",
+      "setup": "PG-PERM.setup",
+      "controls": "in every order, attempt account a, revision 3",
+      "expect": "one identical answer and record in all 720 orders",
+      "observation": "denied attenuation T2; orders=720"
+    },
+    "PG-PERM.q6": {
+      "criterion": "K22b-2",
+      "setup": "PG-PERM.setup",
+      "controls": "in every order, attempt no account, revision 2",
+      "expect": "one identical answer and record in all 720 orders",
+      "observation": "denied no_allow -; orders=720"
+    },
+    "PG-PERM.q7": {
+      "criterion": "K22b-2",
+      "setup": "PG-PERM.setup",
+      "controls": "in every order, attempt archive_report, account a, revision 2",
+      "expect": "one identical answer and record in all 720 orders",
+      "observation": "denied no_allow -; orders=720"
+    },
+    "PG-ALLOW-OVERLAP": {
+      "criterion": "K22b-2",
+      "setup": "A3 allow [a]; A4 allow [a, b]",
+      "controls": "request a",
+      "expect": "both matching allows are cited, sorted",
+      "observation": "admitted allows=A3,A4 att=- ver=2"
+    },
+    "PG-ALLOW-DISJOINT.a": {
+      "criterion": "K22b-2",
+      "setup": "A5 allow [a]; A6 allow [c]",
+      "controls": "request a",
+      "expect": "admitted by A5 alone",
+      "observation": "admitted allows=A5 att=- ver=2"
+    },
+    "PG-ALLOW-DISJOINT.c": {
+      "criterion": "K22b-2",
+      "setup": "A5 allow [a]; A6 allow [c]",
+      "controls": "request c",
+      "expect": "admitted by A6 alone",
+      "observation": "admitted allows=A6 att=- ver=2"
+    },
+    "PG-ALLOW-DISJOINT.b": {
+      "criterion": "K22b-2",
+      "setup": "A5 allow [a]; A6 allow [c]",
+      "controls": "request b",
+      "expect": "no allow matches",
+      "observation": "denied no_allow -"
+    },
+    "PG-ATT-INCOMP.a": {
+      "criterion": "K22b-2",
+      "setup": "A0 allow; T3 attenuate [a, b]; T4 attenuate [b, c]",
+      "controls": "request a",
+      "expect": "fails only T4",
+      "observation": "denied attenuation T4"
+    },
+    "PG-ATT-INCOMP.c": {
+      "criterion": "K22b-2",
+      "setup": "A0 allow; T3 attenuate [a, b]; T4 attenuate [b, c]",
+      "controls": "request c",
+      "expect": "fails only T3",
+      "observation": "denied attenuation T3"
+    },
+    "PG-ATT-INCOMP.b": {
+      "criterion": "K22b-2",
+      "setup": "A0 allow; T3 attenuate [a, b]; T4 attenuate [b, c]",
+      "controls": "request b",
+      "expect": "satisfies both",
+      "observation": "admitted allows=A0 att=T3,T4 ver=3"
+    },
+    "PG-ATT-INCOMP.d": {
+      "criterion": "K22b-2",
+      "setup": "A0 allow; T3 attenuate [a, b]; T4 attenuate [b, c]",
+      "controls": "request d",
+      "expect": "fails both",
+      "observation": "denied attenuation T3,T4"
+    },
+    "PG-CONSENT-COMBINED.a2": {
+      "criterion": "K22b-2",
+      "setup": "A0 allow; T5 attenuate [a] with consent; T6 attenuate revisions [2]",
+      "controls": "request a, revision 2",
+      "expect": "both hold, consent is required",
+      "observation": "consent_required kit"
+    },
+    "PG-CONSENT-COMBINED.a2-approved": {
+      "criterion": "K22b-2",
+      "setup": "as .a2, then the approver approves",
+      "controls": "request a, revision 2, attempted again",
+      "expect": "admitted, citing both attenuations and the consent",
+      "observation": "admitted allows=A0 att=T5,T6 ver=3 consent=yes"
+    },
+    "PG-CONSENT-COMBINED.a3": {
+      "criterion": "K22b-2",
+      "setup": "A0 allow; T5 attenuate [a] with consent; T6 attenuate revisions [2]",
+      "controls": "request a, revision 3",
+      "expect": "an attenuation fails before consent is considered",
+      "observation": "denied attenuation T6"
+    },
+    "PG-CONSENT-COMBINED.b2": {
+      "criterion": "K22b-2",
+      "setup": "A0 allow; T5 attenuate [a] with consent; T6 attenuate revisions [2]",
+      "controls": "request b, revision 2",
+      "expect": "T5 fails",
+      "observation": "denied attenuation T5"
+    },
+    "PG-UNCONSTRAINED.none": {
+      "criterion": "K22b-2",
+      "setup": "A7 allow, no accounts",
+      "controls": "request with no account",
+      "expect": "an unconstrained allow admits a request with no account",
+      "observation": "admitted allows=A7 att=- ver=1"
+    },
+    "PG-UNCONSTRAINED.constrained": {
+      "criterion": "K22b-2",
+      "setup": "A8 allow [a]",
+      "controls": "request with no account",
+      "expect": "no account is in no list",
+      "observation": "denied no_allow -"
+    },
+    "PG-NONE": {
+      "criterion": "K22b-2",
+      "setup": "no rules",
+      "controls": "request a",
+      "expect": "nothing allows it",
+      "observation": "denied no_allow -"
+    },
+    "PG-CONTRACT": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(X1: allow under arrokothi.policy/other/1)",
+      "expect": "a foreign policy contract is refused when added; nothing changes",
+      "observation": "refused unknown_policy_contract @contract ver=0"
+    },
+    "PG-REPEAT": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(A1) twice",
+      "expect": "an identical re-add changes nothing",
+      "observation": "first=v1; second=same@v1"
+    },
+    "PG-REPEAT-REORDERED": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(A2 [b, c]); addPolicyRule(A2 [c, b])",
+      "expect": "lists are sets: the reordered rule is identical",
+      "observation": "first=v1; second=same@v1"
+    },
+    "PG-CONFLICT": {
+      "criterion": "K22b-2",
+      "setup": "tenant-a with A1",
+      "controls": "addPolicyRule(A1 with accounts [z])",
+      "expect": "other content under the same ID is refused",
+      "observation": "refused rule_conflict @ruleId ver=1"
+    },
+    "PG-REMOVE": {
+      "criterion": "K22b-2",
+      "setup": "tenant-a with A1",
+      "controls": "removePolicyRule(\"tenant-a\", \"A1\")",
+      "expect": "the rule leaves; the version advances",
+      "observation": "removed=v2; rules=-"
+    },
+    "PG-REMOVE-UNKNOWN": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "removePolicyRule(\"tenant-a\", \"nope\")",
+      "expect": "removing an unknown ID is refused",
+      "observation": "refused unknown_rule @ruleId ver=0"
+    },
+    "PG-SCOPE": {
+      "criterion": "K22b-2",
+      "setup": "tenant-a with A1 (version 1)",
+      "controls": "three accepted changes in tenant-b; then tenant-a's request a",
+      "expect": "tenant-b's changes move neither tenant-a's version nor its answer",
+      "observation": "tenant-a=v1; tenant-b=v3; answer-a=admitted allows=A1 att=- ver=1"
+    },
+    "PG-INSPECT": {
+      "criterion": "K22b-2",
+      "setup": "tenant-a with A2",
+      "controls": "mutate the accounts list passed to addPolicyRule; inspectPolicy(\"tenant-a\")",
+      "expect": "the ledger holds a frozen Kernel copy, never the host's list",
+      "observation": "ver=1; rules=A2; accounts=b,c; frozen=yes"
+    },
+    "PG-SHAPE.null": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(null)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused unsupported_form @ ver=0"
+    },
+    "PG-SHAPE.array": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(a list)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused unsupported_form @ ver=0"
+    },
+    "PG-SHAPE.proxy": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(a Proxy of a valid rule)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused unsupported_form @ ver=0"
+    },
+    "PG-SHAPE.accessor": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(ruleId as an own accessor)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused accessor_member @ruleId ver=0"
+    },
+    "PG-SHAPE.unknown-member": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(a valid rule plus priority: 1)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused unknown_member @priority ver=0"
+    },
+    "PG-SHAPE.missing-ruleId": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(no ruleId)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused missing_member @ruleId ver=0"
+    },
+    "PG-SHAPE.ruleId-number": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(ruleId 7)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_text @ruleId ver=0"
+    },
+    "PG-SHAPE.ruleId-surrogate": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(ruleId a lone surrogate)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_text @ruleId ver=0"
+    },
+    "PG-SHAPE.missing-contract": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(no contract)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused missing_member @contract ver=0"
+    },
+    "PG-SHAPE.missing-scope": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(no scope)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused missing_member @scope ver=0"
+    },
+    "PG-SHAPE.missing-kind": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(no kind)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused missing_member @kind ver=0"
+    },
+    "PG-SHAPE.kind-other": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(kind grant)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_kind @kind ver=0"
+    },
+    "PG-SHAPE.missing-operation": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(no operation)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused missing_member @operation ver=0"
+    },
+    "PG-SHAPE.accounts-empty": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(accounts [])",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_list @accounts ver=0"
+    },
+    "PG-SHAPE.accounts-duplicate": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(accounts [a, a])",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_list @accounts ver=0"
+    },
+    "PG-SHAPE.accounts-text": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(accounts \"a\")",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_list @accounts ver=0"
+    },
+    "PG-SHAPE.accounts-number": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(accounts [1])",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_list @accounts ver=0"
+    },
+    "PG-SHAPE.accounts-proxy": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(accounts a Proxy of [a])",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_list @accounts ver=0"
+    },
+    "PG-SHAPE.revisions-on-allow": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(an allow with revisions [2])",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused misplaced_constraint @revisions ver=0"
+    },
+    "PG-SHAPE.consent-on-deny": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(a deny with consent required)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused misplaced_constraint @consent ver=0"
+    },
+    "PG-SHAPE.consent-other": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(an attenuation with consent optional)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused invalid_consent @consent ver=0"
+    },
+    "PG-SHAPE.attenuate-bare": {
+      "criterion": "K22b-2",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(an attenuation with no constraint)",
+      "expect": "the malformed rule is refused with its code and path; nothing changes",
+      "observation": "refused no_constraint @ ver=0"
+    },
+    "CS-REQUIRED": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "attemptEffect(O1, p0)",
+      "expect": "consent is a condition of admission: consent_required naming the contract, nothing recorded",
+      "observation": "ans=consent_required:kit; ctl=-; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+    },
+    "CS-APPROVE": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent approve; attemptEffect(O1, p0)",
+      "expect": "admitted at 5, citing consent 4",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-DENY": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent deny; attemptEffect(O1, p0)",
+      "expect": "consent_denied citing 4",
+      "observation": "ans=consent_denied@4; ctl=deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
+    },
+    "CS-EQUAL": {
+      "criterion": "K22b-3",
+      "setup": "F1 with p0 and p1 proposing equal payloads (input {reportRef: same}, account acct-a)",
+      "controls": "decideConsent approve for p0; attemptEffect(O1, p0); attemptEffect(O1, p1)",
+      "expect": "two Effects with equal payloads are two actions: one yes covers one",
+      "observation": "ans=attempted:handed_off@5|consent_required:kit; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=2; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-ARGS": {
+      "criterion": "K22b-3",
+      "setup": "F1 with p1's input {reportRef: other}",
+      "controls": "decideConsent approve for p0; attemptEffect(O1, p0); attemptEffect(O1, p1)",
+      "expect": "a request with other arguments is another Effect and needs its own decision",
+      "observation": "ans=attempted:handed_off@5|consent_required:kit; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=2; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-REV": {
+      "criterion": "K22b-3",
+      "setup": "F1 with p1 at revision 3 (declared)",
+      "controls": "decideConsent approve for p0; attemptEffect(O1, p0); attemptEffect(O1, p1)",
+      "expect": "another revision is another Effect, under another contract",
+      "observation": "ans=attempted:handed_off@5|consent_required:kit3; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=2; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-ACCOUNT": {
+      "criterion": "K22b-3",
+      "setup": "F1 with p1's account acct-b",
+      "controls": "decideConsent approve for p0; attemptEffect(O1, p0); attemptEffect(O1, p1)",
+      "expect": "another account is another Effect",
+      "observation": "ans=attempted:handed_off@5|consent_required:kit; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=2; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-RESVER": {
+      "criterion": "K22b-3",
+      "setup": "F1 with p0's resourceVersion rv-1 and p1's rv-2",
+      "controls": "decideConsent approve for p0; attemptEffect(O1, p0); attemptEffect(O1, p1)",
+      "expect": "another resource version is another Effect",
+      "observation": "ans=attempted:handed_off@5|consent_required:kit; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=2; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-CONTRACT": {
+      "criterion": "K22b-3",
+      "setup": "F1 with a port that answers valid with sha256-other after the approval",
+      "controls": "decideConsent approve (kit contract); attemptEffect(O1, p0)",
+      "expect": "an approval of contract X does not admit a check that answers Y",
+      "observation": "ans=consent_required:sha256-other; ctl=approve@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_required:sha256-other; next=5"
+    },
+    "CS-DUP": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent approve twice; attemptEffect(O1, p0)",
+      "expect": "the duplicate returns the original frozen record and consumes no position",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4|repeat:approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-DUP-CONTRARY": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent approve, then deny; attemptEffect(O1, p0)",
+      "expect": "the first decision is final: the contrary one returns the original approval",
+      "observation": "ans=attempted:handed_off@5; ctl=approve@4|repeat:approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+    },
+    "CS-DUP-CONTRARY-DENY": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent deny, then approve; attemptEffect(O1, p0)",
+      "expect": "a first denial cannot be turned into approval on the same pair",
+      "observation": "ans=consent_denied@4; ctl=deny@4|repeat:deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
+    },
+    "CS-ORDER-AW": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent approve; withdrawEffect; attemptEffect(O1, p0)",
+      "expect": "approve then withdraw: withdrawn, both records kept in that order",
+      "observation": "ans=withdrawn; ctl=approve@4|wd@5; rows=0; vref=0; rec=-; cons=4; wd=5; ver=2; chk=0; inv=0; again=withdrawn; next=6"
+    },
+    "CS-ORDER-WA": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "withdrawEffect; decideConsent approve; attemptEffect(O1, p0)",
+      "expect": "withdraw then approve: the approval answers withdrawn and records nothing",
+      "observation": "ans=withdrawn; ctl=wd@4|withdrawn; rows=0; vref=0; rec=-; cons=-; wd=4; ver=2; chk=0; inv=0; again=withdrawn; next=5"
+    },
+    "CS-DUP-AFTER-WITHDRAW": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent approve; withdrawEffect; decideConsent approve; attemptEffect(O1, p0)",
+      "expect": "an existing decision returns its original record even after the withdrawal (duplicate precedes withdrawn)",
+      "observation": "ans=withdrawn; ctl=approve@4|wd@5|repeat:approve@4; rows=0; vref=0; rec=-; cons=4; wd=5; ver=2; chk=0; inv=0; again=withdrawn; next=6"
+    },
+    "CS-POWER-NONE": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent by author without approveScopes; attemptEffect(O1, p0)",
+      "expect": "visibility without the approve power: not_authorized, nothing recorded",
+      "observation": "ans=consent_required:kit; ctl=not_authorized; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+    },
+    "CS-POWER-CANCEL-ONLY": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent by a caller with visibility, control and cancel power but no approveScopes",
+      "expect": "the cancel power does not approve",
+      "observation": "ans=consent_required:kit; ctl=not_authorized; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+    },
+    "CS-HIDDEN": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent by a caller outside tenant-a; and for an Execution ID that does not exist",
+      "expect": "the hidden refusal is identical to the missing one (K2.1's confidentiality rule)",
+      "observation": "hidden=unknown_destination; identical=yes; position=0"
+    },
+    "CS-ENDED": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "cancelExecution; decideConsent approve",
+      "expect": "execution_ended, nothing recorded",
+      "observation": "ans=execution_ended; ctl=cancelled@4|execution_ended; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=0; inv=0; again=execution_ended; next=ended"
+    },
+    "CS-REFUSED": {
+      "criterion": "K22b-3",
+      "setup": "F1 with a port that answers invalid_input",
+      "controls": "attemptEffect(O1, p0); decideConsent approve",
+      "expect": "a validation-refused Effect takes no consent",
+      "observation": "ans=refused; ctl=refused; rows=0; vref=1; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=refused; next=4"
+    },
+    "CS-ADMITTED": {
+      "criterion": "K22b-3",
+      "setup": "F0",
+      "controls": "attemptEffect(O1, p0); decideConsent approve",
+      "expect": "after admission there is nothing to consent to: already_attempted",
+      "observation": "ans=attempted:handed_off@4; ctl=already_attempted; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "CS-UNKNOWN": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent approve for an Effect ID the Execution does not hold",
+      "expect": "unknown_effect",
+      "observation": "ans=consent_required:kit; ctl=unknown_effect; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+    },
+    "CS-MALFORMED": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "decideConsent with decision maybe; then with contract 7",
+      "expect": "malformed_request, nothing recorded",
+      "observation": "ans=consent_required:kit; ctl=malformed_request|malformed_request; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=consent_required:kit; next=4"
+    },
+    "CS-VALIDATED-FLOW": {
+      "criterion": "K22b-3",
+      "setup": "F1",
+      "controls": "attemptEffect (the port validates the exact request); decideConsent approve with the contract that answer named; attemptEffect again",
+      "expect": "validated request, then consent, then a fresh admission check: the second attempt calls the port again",
+      "observation": "first=consent_required:kit; approve=approve@4; second=attempted:handed_off@5; checks=1+1"
+    },
+    "CS-ATTRIBUTION": {
+      "criterion": "K22b-3",
+      "setup": "F1 with p0's resourceVersion rv-1",
+      "controls": "decideConsent approve; inspectEffects",
+      "expect": "the retained consent record names the approver, the decision and the exact action it binds",
+      "observation": "approver=app-a; decision=approve; effect=p0; contract=kit; operation=publish_report; revision=2; account=acct-a; resourceVersion=rv-1; input={\"reportRef\":\"p0\"}; position=4; same-object=yes"
+    },
+    "WD-POWER": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect by a caller with visibility but no cancelScopes; attemptEffect(O1, p0)",
+      "expect": "not_authorized, nothing recorded",
+      "observation": "ans=attempted:handed_off@4; ctl=not_authorized; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "WD-HIDDEN": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect by a caller outside tenant-a; and for a missing Execution",
+      "expect": "the hidden refusal is identical to the missing one",
+      "observation": "hidden=unknown_destination; identical=yes; position=0"
+    },
+    "WD-ENDED": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "cancelExecution; withdrawEffect",
+      "expect": "execution_ended",
+      "observation": "ans=execution_ended; ctl=cancelled@4|execution_ended; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=execution_ended; next=ended"
+    },
+    "WD-REFUSED": {
+      "criterion": "K22b-4",
+      "setup": "F0 with a port that answers invalid_input",
+      "controls": "attemptEffect(O1, p0); withdrawEffect",
+      "expect": "a validation-refused Effect is never attempted: refused",
+      "observation": "ans=refused; ctl=refused; rows=0; vref=1; rec=-; cons=-; wd=-; ver=1; chk=1; inv=0; again=refused; next=4"
+    },
+    "WD-UNKNOWN": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect for an Effect ID the Execution does not hold",
+      "expect": "unknown_effect",
+      "observation": "ans=attempted:handed_off@4; ctl=unknown_effect; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@4; next=5"
+    },
+    "WD-PENDING": {
+      "criterion": "K22b-4",
+      "setup": "F0",
+      "controls": "withdrawEffect; pendingEffects",
+      "expect": "a withdrawn Effect is not pending",
+      "observation": "pending-before=1; pending-after=0"
+    },
+    "CI-B.k1": {
+      "criterion": "K22b-3",
+      "setup": "captureOutcome in Effect mode (limit 256) of the CI envelope: executionId exec-ci, activationId act-ci, writerEpoch 1, baseProgressRevision 0, progress {phase: ci}, next continue",
+      "controls": "no effects member",
+      "expect": "an Outcome with no account or resourceVersion packs byte-identically to base B (SHA-256 of its identity, pinned from b251dfea)",
+      "observation": "sha256=422afdccfc1489d70e95422034dc7122e070effe0977ec4c4d3a6c1a9c408104"
+    },
+    "CI-B.empty": {
+      "criterion": "K22b-3",
+      "setup": "captureOutcome in Effect mode (limit 256) of the CI envelope: executionId exec-ci, activationId act-ci, writerEpoch 1, baseProgressRevision 0, progress {phase: ci}, next continue",
+      "controls": "effects []",
+      "expect": "an Outcome with no account or resourceVersion packs byte-identically to base B (SHA-256 of its identity, pinned from b251dfea)",
+      "observation": "sha256=422afdccfc1489d70e95422034dc7122e070effe0977ec4c4d3a6c1a9c408104"
+    },
+    "CI-B.one": {
+      "criterion": "K22b-3",
+      "setup": "captureOutcome in Effect mode (limit 256) of the CI envelope: executionId exec-ci, activationId act-ci, writerEpoch 1, baseProgressRevision 0, progress {phase: ci}, next continue",
+      "controls": "one Effect p0",
+      "expect": "an Outcome with no account or resourceVersion packs byte-identically to base B (SHA-256 of its identity, pinned from b251dfea)",
+      "observation": "sha256=9b6ec4b0154fa0c3a0355de4e536c80773742da67b909cf213f992b33f093929"
+    },
+    "CI-B.three": {
+      "criterion": "K22b-3",
+      "setup": "captureOutcome in Effect mode (limit 256) of the CI envelope: executionId exec-ci, activationId act-ci, writerEpoch 1, baseProgressRevision 0, progress {phase: ci}, next continue",
+      "controls": "Effects p0, p1, p2 (archive_report 7, input {n: [1, 2, 3]})",
+      "expect": "an Outcome with no account or resourceVersion packs byte-identically to base B (SHA-256 of its identity, pinned from b251dfea)",
+      "observation": "sha256=1fd6b94e555d78a256f479916333dc290ef10fd758637fc7d3ac5829f2a42d33"
+    },
+    "CI-B.await": {
+      "criterion": "K22b-3",
+      "setup": "captureOutcome in Effect mode (limit 256) of the CI envelope: executionId exec-ci, activationId act-ci, writerEpoch 1, baseProgressRevision 0, progress {phase: ci}, next continue",
+      "controls": "one Effect p0 and an await bound to it",
+      "expect": "an Outcome with no account or resourceVersion packs byte-identically to base B (SHA-256 of its identity, pinned from b251dfea)",
+      "observation": "sha256=e7aa1a812d68790ab3d0d62c9a29b74edd8cfeb959248c98f67aea51573b4a5d"
+    },
+    "CI-B.emissions": {
+      "criterion": "K22b-3",
+      "setup": "captureOutcome in Effect mode (limit 256) of the CI envelope: executionId exec-ci, activationId act-ci, writerEpoch 1, baseProgressRevision 0, progress {phase: ci}, next continue",
+      "controls": "one Effect p0 and one emission e1",
+      "expect": "an Outcome with no account or resourceVersion packs byte-identically to base B (SHA-256 of its identity, pinned from b251dfea)",
+      "observation": "sha256=991967172814502f40123b94babc1dda97aa1dbe5eb1784b5192a17513a51268"
+    },
+    "CI-NEW.distinct": {
+      "criterion": "K22b-3",
+      "setup": "the CI envelope with one Effect p0",
+      "controls": "nine variants: absent; account \"\"; account a; account b; resourceVersion \"\"; resourceVersion a; both a; account a with resourceVersion b; account b with resourceVersion a",
+      "expect": "absent, empty and each text are distinct identities, and none equals base B's",
+      "observation": "distinct=9/9; old-equals-absent=yes"
+    },
+    "CI-NEW.mixed": {
+      "criterion": "K22b-3",
+      "setup": "the CI envelope with Effects p0 and p1",
+      "controls": "[absent, account a] against [account a, absent], and both against all-absent",
+      "expect": "the extension names each Effect's index",
+      "observation": "distinct=3/3"
+    },
+    "CI-NEW.boundary": {
+      "criterion": "K22b-3",
+      "setup": "the CI envelope with Effects p0 and p1",
+      "controls": "[account ab, absent] against [account a, account b] and [absent, account ab]",
+      "expect": "packing is injective across Effect boundaries",
+      "observation": "distinct=3/3"
+    },
+    "CI-REPLAY": {
+      "criterion": "K22b-3",
+      "setup": "F0 whose Outcome proposed p0 with account acct-a",
+      "controls": "replay it exactly; replay with account acct-b; replay with resourceVersion \"\" added",
+      "expect": "exact replay returns the original; any changed coordinate is a conflict",
+      "observation": "exact=replayed; account=duplicate_conflict; resourceVersion=duplicate_conflict; intents=1"
+    },
+    "CI-MUTATE": {
+      "criterion": "K22b-3",
+      "setup": "F0",
+      "controls": "mutate the proposal's account after acceptance; attemptEffect(O1, p0)",
+      "expect": "the intent and the adapter's request keep the accepted account",
+      "observation": "intent=acct-a; request=acct-a"
+    },
+    "CI-CARRY": {
+      "criterion": "K22b-3",
+      "setup": "F0 with p0 (account acct-a, resourceVersion rv-1) and p1 (neither)",
+      "controls": "inspectEffects; attemptEffect both",
+      "expect": "the view and the ActionRequest carry both coordinates exactly; absent is null",
+      "observation": "view=acct-a/rv-1|null/null; request=acct-a/rv-1|null/null"
+    },
+    "CI-REJECT": {
+      "criterion": "K22b-3",
+      "setup": "F0's exchange",
+      "controls": "an Outcome whose Effect has account 7; one whose Effect has resourceVersion a lone surrogate",
+      "expect": "a coordinate that is not identity text refuses the whole Outcome",
+      "observation": "account=malformed_envelope; resourceVersion=malformed_envelope; intents=0"
+    },
+    "CI-STRUCT": {
+      "criterion": "K22b-3",
+      "setup": "packages/kernel/src/outcome.ts",
+      "controls": "find base B's identity block verbatim and the extension after it",
+      "expect": "the old four-field packing is kept as written and the extension is appended only when a coordinate is present",
+      "observation": "b-block=present; extension=guarded"
+    },
+    "ABL-B1": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "no owner check at the commit",
+      "expect": "DE-CLAIM-C keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=DE-CLAIM-C"
+    },
+    "ABL-B2": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "the policy decided before check 1",
+      "expect": "RV-REVOKE-C keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=RV-REVOKE-C"
+    },
+    "ABL-B3": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "the last matching rule wins",
+      "expect": "PG-PERM.q2 keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=PG-PERM.q2"
+    },
+    "ABL-B4": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "cited IDs kept in insertion order",
+      "expect": "PG-PERM.q1 keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=PG-PERM.q1"
+    },
+    "ABL-B5": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "consent keyed by Effect alone",
+      "expect": "CS-CONTRACT keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=CS-CONTRACT"
+    },
+    "ABL-B6": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "a duplicate decision overwrites",
+      "expect": "CS-DUP-CONTRARY keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=CS-DUP-CONTRARY"
+    },
+    "ABL-B7": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "a late withdrawal recorded against the attempt",
+      "expect": "RV-WITHDRAW-A keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=RV-WITHDRAW-A"
+    },
+    "ABL-B8": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "one coordinator-wide policy version",
+      "expect": "PG-SCOPE keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=PG-SCOPE"
+    },
+    "ABL-B9": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "attenuation accounts ignored",
+      "expect": "PG-ATT-INCOMP.a keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=PG-ATT-INCOMP.a"
+    },
+    "ABL-B10": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "allows intersected",
+      "expect": "PG-ALLOW-DISJOINT.a keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=PG-ALLOW-DISJOINT.a"
+    },
+    "ABL-B11": {
+      "criterion": "ablation",
+      "setup": "a copy of packages/kernel with one text replacement",
+      "controls": "required consent ignored",
+      "expect": "PG-CONSENT-COMBINED.a2 keeps its committed observation on the unchanged tree and differs from it in the ablated copy",
+      "observation": "red=PG-CONSENT-COMBINED.a2"
+    },
+    "CS-NS-approve-withdraw": {
+      "criterion": "K22b-3/4",
+      "setup": "F1",
+      "controls": "withdraw during approve namespace getter",
+      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
+      "observation": "wd@4|withdrawn; cons=-; wd=4; attempt=withdrawn; next=5; inv=0"
+    },
+    "CS-NS-withdraw-approve": {
+      "criterion": "K22b-3/4",
+      "setup": "F1",
+      "controls": "approve during withdraw namespace getter",
+      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
+      "observation": "approve@4|wd@5; cons=4; wd=5; attempt=withdrawn; next=6; inv=0"
+    },
+    "CS-NS-approve-deny": {
+      "criterion": "K22b-3/4",
+      "setup": "F1",
+      "controls": "deny during approve namespace getter",
+      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
+      "observation": "deny@4|repeat:deny@4; cons=4; wd=-; attempt=consent_denied@4; next=5; inv=0"
+    },
+    "WD-LATE-cancel": {
+      "criterion": "K22b-4",
+      "setup": "F0 admitted once",
+      "controls": "withdraw live, cancel, withdraw with and without permission, retry",
+      "expect": "R01-02: same attempt ID and receipt, no writes or second send",
+      "observation": "may_have_acted@4|not_authorized|may_have_acted@4; again=execution_ended; inv=1"
+    },
+    "WD-LATE-fail": {
+      "criterion": "K22b-4",
+      "setup": "F0 admitted once",
+      "controls": "withdraw live, fail, withdraw with and without permission, retry",
+      "expect": "R01-02: same attempt ID and receipt, no writes or second send",
+      "observation": "may_have_acted@4|not_authorized|may_have_acted@4; again=execution_ended; inv=1"
+    },
+    "CI-PRESENCE-account": {
+      "criterion": "K22b-3",
+      "setup": "F0 before submission",
+      "controls": "account own undefined data/getter then omission, empty getter and inherited control",
+      "expect": "R01-03: refuse whole, no replay on omission, read once",
+      "observation": "malformed_envelope,malformed_envelope; omitted=null; empty=\"\"; inherited=null"
+    },
+    "CI-PRESENCE-resourceVersion": {
+      "criterion": "K22b-3",
+      "setup": "F0 before submission",
+      "controls": "resourceVersion own undefined data/getter then omission, empty getter and inherited control",
+      "expect": "R01-03: refuse whole, no replay on omission, read once",
+      "observation": "malformed_envelope,malformed_envelope; omitted=null; empty=\"\"; inherited=null"
+    },
+    "AD-RETIRED": {
+      "criterion": "K22b-1",
+      "setup": "internal factory",
+      "controls": "omitted, own undefined, getter and class prototype admission",
+      "expect": "R01-03: reject named option without invoking getter",
+      "observation": "ok,RangeError,RangeError,RangeError"
+    },
+    "AD-HISTORY": {
+      "criterion": "K22b-6",
+      "setup": "F0",
+      "controls": "0, 16, 64 further empty Outcomes, pending then attempt",
+      "expect": "R01-07: original intent remains pending and admits once per history",
+      "observation": "pending/admitted=1/1,1/1,1/1"
+    },
+    "DE-PRE-CREATE": {
+      "criterion": "K22b-5/6",
+      "setup": "no Execution, no claim or rules",
+      "controls": "claim dispatch and add allow-report",
+      "expect": "R01-08: independent bases before creation",
+      "observation": "epoch=1; policy=v1; pending=0"
+    },
+    "ABL-B12": {
+      "criterion": "ablation",
+      "setup": "one source replacement",
+      "controls": "copy duplicate receipt",
+      "expect": "R01-04: APPROVE/APPROVE distinguishes the variant",
+      "observation": "red=RV-PAIR.APPROVE.APPROVE"
+    },
+    "ABL-B13": {
+      "criterion": "ablation",
+      "setup": "one source replacement",
+      "controls": "omit admission version advance",
+      "expect": "R01-04: APPROVE/APPROVE distinguishes the variant",
+      "observation": "red=RV-PAIR.APPROVE.APPROVE"
+    },
+    "ABL-B14": {
+      "criterion": "ablation",
+      "setup": "one source replacement",
+      "controls": "omit report version advance",
+      "expect": "R01-04: APPROVE/APPROVE distinguishes the variant",
+      "observation": "red=RV-PAIR.APPROVE.APPROVE"
+    },
+    "CS-NS-withdraw-withdraw": {
+      "criterion": "K22b-4/B03-2",
+      "setup": "F0",
+      "controls": "H: withdraw during withdraw namespace getter",
+      "expect": "The first withdrawal is retained and returned by reference on repeat. The outer call leaves state unchanged.",
+      "observation": "wd@4|wd-repeat@4; versions=1/0; next=5/5; calls=0/0"
+    },
+    "CS-NS-withdraw-attempt": {
+      "criterion": "K22b-4/B03-2",
+      "setup": "F0",
+      "controls": "H: attempt during withdraw namespace getter",
+      "expect": "The inner answer, row and outer answer share the original attempt ID and receipt object. No withdrawal. The outer call leaves state unchanged.",
+      "observation": "attempted:handed_off@4|may_have_acted@4; versions=2/0; next=5/5; calls=1/1"
+    },
+    "CS-NS-withdraw-cancel": {
+      "criterion": "K22b-4/B03-2",
+      "setup": "F0",
+      "controls": "H: cancel during withdraw namespace getter",
+      "expect": "Cancellation stands without a withdrawal. The outer call leaves state unchanged.",
+      "observation": "cancelled@4|execution_ended; versions=1/0; next=5/5; calls=0/0"
+    },
+    "CS-NS-approve-attempt": {
+      "criterion": "K22b-3/B03-3",
+      "setup": "F0",
+      "controls": "H: attempt during approve namespace getter",
+      "expect": "The admitted row keeps the inner attempt ID and receipt. No consent. The outer call leaves state unchanged.",
+      "observation": "attempted:handed_off@4|already_attempted; versions=2/0; next=5/5; calls=1/1"
+    },
+    "CS-NS-approve-cancel": {
+      "criterion": "K22b-3/B03-3",
+      "setup": "F0",
+      "controls": "H: cancel during approve namespace getter",
+      "expect": "Cancellation stands without consent. The outer call leaves state unchanged.",
+      "observation": "cancelled@4|execution_ended; versions=1/0; next=5/5; calls=0/0"
+    },
+    "ABL-B15": {
+      "criterion": "ablation/B03-4",
+      "setup": "A copy of the Kernel with the review B-02 variant in coordinator.ts",
+      "controls": "late-withdraw: move namespace and basis after the decisions, just before record construction",
+      "expect": "Each named row matches unchanged production and differs under this variant.",
+      "observation": "red=CS-NS-withdraw-withdraw,CS-NS-withdraw-attempt,CS-NS-withdraw-cancel"
+    },
+    "ABL-B16": {
+      "criterion": "ablation/B03-4",
+      "setup": "A copy of the Kernel with the review B-02 variant in coordinator.ts",
+      "controls": "late-consent: move namespace and basis after the decisions, just before record construction",
+      "expect": "Each named row matches unchanged production and differs under this variant.",
+      "observation": "red=CS-NS-approve-attempt,CS-NS-approve-cancel"
+    }
+  }
+}
