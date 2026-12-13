@@ -19095,6 +19095,7 @@
     "packages/kernel/tests/fault-oracle.test.ts",
     "packages/kernel/tests/harness.ts",
     "packages/kernel/tests/zone-inventory.ts",
+    "packages/kernel/tests/host-input-entries.ts",
     "tests/tooling/oracle-probe.mjs",
     "tests/tooling/oracle-reach.mjs",
     "tests/tooling/assertion-reporter.mjs",

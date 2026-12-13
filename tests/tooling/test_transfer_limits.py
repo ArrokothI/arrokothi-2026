@@ -7,6 +7,7 @@ from test_packet_tools import RepositoryFixture, tool
 P1H = tool.P1H_TARGET_REFUSAL.format('unread')
 LATER_DECISION = 'docs/development/work/K1.1-correction-03/owner-choice-01.md'
 SECOND_DECISION = 'docs/development/work/K1.1-correction-03/owner-choice-02.md'
+HOST_DECISION = 'docs/development/work/HOST-INPUT-01/owner-choice-03.md'
 
 
 class TransferListTests(RepositoryFixture):
@@ -361,7 +362,7 @@ class RepositoryLimitTests(RepositoryFixture):
                 self.assertEqual([key for key, row in targets.items() if row.get('member') == extra['member']], [extra['target']])
         dispatch = {extra['member']: extra['target'] for extra in limits['artifact-73555fe668cc180905b1e49a']['extras']}
         retained = 'packages/kernel/tests/dispatch.test.ts:1363:3@5a8d958ffdab'
-        self.assertEqual(targets[dispatch[retained]]['declaration'], {'line': 1462, 'column': 3})
+        self.assertEqual(targets[dispatch[retained]]['declaration'], {'line': 1453, 'column': 3})
         # The removed wrapper-only assertion has no current target; its old binding is retained as history.
         reopened = 'packages/kernel/tests/dispatch.test.ts:1426:3@5a8d958ffdab'
         self.assertNotIn(reopened, dispatch)
@@ -380,14 +381,18 @@ class RepositoryLimitTests(RepositoryFixture):
         binding_list = binding_decision[:-len('.md')] + '/limited-members.json'
         binding = {'decision': binding_decision, 'members': binding_list,
                    'sha256': tool.digest((ROOT / binding_list).read_bytes())}
-        self.assertEqual(later, {'artifact-73555fe668cc180905b1e49a': [entry, second, binding],
+        # HOST-INPUT-01 owner choice 03 lists two further refused members of the dispatch origin.
+        host_list = HOST_DECISION[:-len('.md')] + '/limited-members.json'
+        host = {'decision': HOST_DECISION, 'members': host_list, 'sha256': tool.digest((ROOT / host_list).read_bytes())}
+        self.assertEqual(later, {'artifact-73555fe668cc180905b1e49a': [entry, second, binding, host],
                                  'artifact-ea5444a6d42154e413fe0f2e': [entry, binding],
                                  'artifact-9fd619f5375d598ebb2b88aa': [binding]})
         for path, expected in ((later_list, {'artifact-73555fe668cc180905b1e49a': 3, 'artifact-ea5444a6d42154e413fe0f2e': 21}),
                                (second_list, {'artifact-73555fe668cc180905b1e49a': 10}),
                                (binding_list, {'artifact-73555fe668cc180905b1e49a': 6,
                                                'artifact-9fd619f5375d598ebb2b88aa': 13,
-                                               'artifact-ea5444a6d42154e413fe0f2e': 2})):
+                                               'artifact-ea5444a6d42154e413fe0f2e': 2}),
+                               (host_list, {'artifact-73555fe668cc180905b1e49a': 2})):
             counts = {}
             for item in json.loads((ROOT / path).read_text()):
                 counts[item['origin']] = counts.get(item['origin'], 0) + 1

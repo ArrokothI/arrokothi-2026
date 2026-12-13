@@ -160,6 +160,8 @@
   "packages/kernel/src/effect-dispatch.ts",
   "packages/kernel/src/effect-mode.ts",
   "packages/kernel/src/envelope.ts",
+  "packages/kernel/src/host-input.ts",
+  "packages/kernel/src/host-marker.ts",
   "packages/kernel/src/identity.ts",
   "packages/kernel/src/index.ts",
   "packages/kernel/src/inspection.ts",

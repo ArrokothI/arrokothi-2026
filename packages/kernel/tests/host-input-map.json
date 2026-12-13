@@ -21,6 +21,8 @@
     "helper": "test infrastructure; no expectation changes",
     "runner": "registers a manifest's rows as tests",
     "fixture": "a packet-tools fixture",
+    "probe": "a registry probe ported so its recorded observation holds with plain-data input",
+    "tool test": "a packet-tools unit test pinning repository positions or lists, updated to where the same tests now sit",
     "new": "a new test or file"
   },
   "files": {
@@ -696,6 +698,40 @@
           "new": "anchors moved to the current text (captureAttempt and captureRecovery read the copy; #accept takes the copied actor; state.ts's import line); mutations unchanged",
           "kind": "re-anchor",
           "ref": "anchor text only"
+        },
+        {
+          "old": "shared files: zone-inventory.ts, the one test helper zone-analysis.ts imported",
+          "new": "adds host-input-entries.ts, which zone-analysis.ts now imports; every case that copies zone-analysis.ts loads again. No case, recorded observation or mutation changes",
+          "kind": "fixture",
+          "ref": "evidence copy"
+        }
+      ]
+    },
+    "tests/fixtures/packet-tools/value-cost-source-files.json": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "the complete Kernel/SDK/core source inventory the value-cost probes certify (201 files)",
+          "new": "adds host-input.ts and host-marker.ts (203)",
+          "kind": "fixture",
+          "ref": "design 01 §8.2"
+        }
+      ]
+    },
+    "tests/fixtures/packet-tools/value-cost.json": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "shared files: zone-inventory.ts beside zone-analysis.ts",
+          "new": "adds host-input-entries.ts, which zone-analysis.ts now imports",
+          "kind": "fixture",
+          "ref": "evidence copy"
+        },
+        {
+          "old": "C1 mutants MO1 (value-diagnostic-work, value-refusal-cost) and MR1 (value-diagnostic-work): the outcome visibility check on `caller`; captureRecovery's list read from `available`",
+          "new": "the same insertions at the current text: submitOutcome checks visibility for the copied `actor`; captureRecovery reads `available.runtimeContractRevisions` from the copy. IDs are the recomputed content keys",
+          "kind": "re-anchor",
+          "ref": "anchor text only"
         }
       ]
     },
@@ -707,6 +743,50 @@
           "new": "373 (the fault-oracle.test.ts changes above); every named control unchanged",
           "kind": "fixture",
           "ref": "design 01 §8.8"
+        }
+      ]
+    },
+    "tests/tooling/realm-byte-port.mjs": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "creation hop: an own `payload` getter installs the lexical JSON shadow during the creation call",
+          "new": "the hop installs the shadow after the core loads and before creation, over an own data payload: the entry copy refuses the getter without calling it, and no host code runs after the copy. Both recorded observations are unchanged; same line count",
+          "kind": "probe",
+          "ref": "owner choice 02 decision 4"
+        }
+      ]
+    },
+    "tests/tooling/test_preserved_tools.py": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "the D05-CHK-05 register keys creation 796:3 and ingress 922:3",
+          "new": "creation 794:3 and ingress 919:3, where the same tests now sit; classifications unchanged",
+          "kind": "tool test",
+          "ref": "line shifts only"
+        }
+      ]
+    },
+    "tests/tooling/test_transfer_limits.py": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "the retained dispatch target declared at 1462:3; artifact-73555 cites three later lists",
+          "new": "1453:3; a fourth list, owner choice 03's, with two members",
+          "kind": "tool test",
+          "ref": "owner choice 03 decision 4"
+        }
+      ]
+    },
+    "tests/tooling/test_venv_detector.py": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "rule-1 register keys creation 404:3/596:3, host-members 162:3, dispatch 1462:3, ingress 503:3",
+          "new": "creation 402:3/594:3, host-members 173:3, dispatch 1453:3, ingress 500:3; classification, claim and decision unchanged",
+          "kind": "tool test",
+          "ref": "line shifts only"
         }
       ]
     }

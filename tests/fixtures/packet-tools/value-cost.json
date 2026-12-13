@@ -38,6 +38,7 @@
     "tests/fixtures/packet-tools/capture-trace-controls.json",
     "packages/kernel/tests/binding-facade.ts",
     "packages/kernel/tests/zone-inventory.ts",
+    "packages/kernel/tests/host-input-entries.ts",
     "packages/sdk/tests/wrapper-roots.ts",
     "packages/sdk/tests/value-capture-inventory.ts",
     "packages/sdk/tests/wrapper-boundary-split.test.ts",
@@ -1946,10 +1947,10 @@
           "name": "MD8-catch-label-describes-container (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
         {
-          "id": "mutation-0c93b43b203b3054b6fcb0821020d05ff53d576198f7d184a466e1482eb65173",
+          "id": "mutation-089062e47e2af334330a41ea48fc75e1327570300ce13ebfd98b06c66752ef50",
           "path": "packages/kernel/src/coordinator.ts",
-          "before": "    const record = this.#visible(caller, executionSeen.observed as string);",
-          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(caller, executionSeen.observed as string);",
+          "before": "    const record = this.#visible(actor, executionSeen.observed as string);",
+          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(actor, executionSeen.observed as string);",
           "operator": "c1-ablation",
           "name": "MO1-outcome-captured-before-visibility (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
@@ -1962,10 +1963,10 @@
           "name": "MO2-emissions-skipped-after-refused-progress (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
         {
-          "id": "mutation-45f82a5c0362a2761040a8291410d67166ab6ce5c53815d4f7c637569b6dc1af",
+          "id": "mutation-9a65382abb955f067c3df38afb2cf4d7e467d8cd54d1b812de13b247d998d474",
           "path": "packages/kernel/src/outcome.ts",
-          "before": "  const runtimeContractRevisions = captureTextList(available, \"runtimeContractRevisions\", \"available.runtimeContractRevisions\", issues);",
-          "after": "  const runtimeContractRevisions = definitionRevisions === null ? null : captureTextList(available, \"runtimeContractRevisions\", \"available.runtimeContractRevisions\", issues);",
+          "before": "  const runtimeContractRevisions = captureTextList(available.runtimeContractRevisions, \"available.runtimeContractRevisions\", issues);",
+          "after": "  const runtimeContractRevisions = definitionRevisions === null ? null : captureTextList(available.runtimeContractRevisions, \"available.runtimeContractRevisions\", issues);",
           "operator": "c1-ablation",
           "name": "MR1-recovery-short-circuits-lists (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
@@ -2108,10 +2109,10 @@
       "failure_exit": 17,
       "mutants": [
         {
-          "id": "mutation-0c93b43b203b3054b6fcb0821020d05ff53d576198f7d184a466e1482eb65173",
+          "id": "mutation-089062e47e2af334330a41ea48fc75e1327570300ce13ebfd98b06c66752ef50",
           "path": "packages/kernel/src/coordinator.ts",
-          "before": "    const record = this.#visible(caller, executionSeen.observed as string);",
-          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(caller, executionSeen.observed as string);",
+          "before": "    const record = this.#visible(actor, executionSeen.observed as string);",
+          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(actor, executionSeen.observed as string);",
           "operator": "c1-ablation",
           "name": "MO1-outcome-captured-before-visibility (C1: killed by the value-refusal-cost converted tests at B and at C)"
         },
