@@ -1,8 +1,15 @@
 /** Test-only compatibility for accepted live-value fixtures. No state/authority/replay emulation.
- * Envelope proxies defer conversion until the core's own-field observation; each original getter
- * is forwarded once. Wrapper-only refusal witnesses call capture directly, before any core call.
+ * HOST-INPUT-01 (design 01 §4.1, §8.6): create, input and recovery requests are converted eagerly and
+ * keep their shape, because the core now refuses a Proxy request. A Proxy, a primitive and a callable pass
+ * through; an array is rebuilt as an array and an object as an object, each with the original prototype;
+ * each own data field keeps its attributes and is converted (a byte root to bytes, a nested shape
+ * recursively, a Proxy at a byte root left for the core); each own accessor is re-created from a
+ * null-prototype descriptor and never called. The Outcome adapter stays lazy: its envelope proxies defer
+ * conversion until the core's own-field observation, and each original getter is forwarded once.
+ * Wrapper-only refusal witnesses call capture directly, before any core call.
  */
 import assert from "node:assert/strict";
+import { types as utilTypes } from "node:util";
 import { ExecutionCoordinator as CoreCoordinator } from "../src/index.ts";
 import type { AuthenticatedCaller, SubmissionGrant, WaitDeclaration, CreateExecutionRequest as CoreCreate, SubmitInputRequest as CoreInput, OutcomeEnvelope as CoreOutcome, RecoveryRequest as CoreRecovery } from "../src/index.ts";
 import { captureCanonicalBytes, type BoundaryValue } from "../../sdk/src/internal/value-capture.ts";
@@ -25,6 +32,11 @@ const isArray = Array.isArray;
 const create = Object.create;
 const apply = Reflect.apply;
 const weakHas = WeakSet.prototype.has;
+const hasOwn = Object.prototype.hasOwnProperty;
+const prototypeOf = Object.getPrototypeOf;
+const setPrototypeOf = Object.setPrototypeOf;
+const defineProperty = Object.defineProperty;
+const isProxy = utilTypes.isProxy;
 const weakAdd = WeakSet.prototype.add;
 const raw = new WeakSet<object>();
 const Encoder = TextEncoder;
@@ -53,16 +65,12 @@ function root(value: unknown, context: CaptureContext): unknown {
   return encoded.value;
 }
 
-type Shape = "create" | "input" | "outcome" | "emissions" | "emission" | "next" | "recovery" | "available";
+type Shape = "create" | "input" | "outcome" | "emissions" | "emission" | "next" | "recovery";
 function field(shape: Shape, key: PropertyKey, value: unknown, context: CaptureContext): unknown {
-  if ((shape === "create" && key === "authorityContext") || (shape === "input" && key === "payload") ||
-      (shape === "outcome" && key === "progress") || (shape === "emission" && key === "value") ||
-      (shape === "next" && (key === "result" || key === "error")) ||
-      (shape === "available" && (key === "definitionRevisions" || key === "runtimeContractRevisions" || key === "progressCodecs"))) return root(value, context);
-  if (shape === "create" && key === "initialInput") return envelope(value, "input", context);
+  if ((shape === "outcome" && key === "progress") || (shape === "emission" && key === "value") ||
+      (shape === "next" && (key === "result" || key === "error"))) return root(value, context);
   if (shape === "outcome" && key === "emissions") return envelope(value, "emissions", context);
   if (shape === "outcome" && key === "next") return envelope(value, "next", context);
-  if (shape === "recovery" && key === "available") return envelope(value, "available", context);
   if (shape === "emissions" && key !== "length" && typeof key === "string") return envelope(value, "emission", context);
   return value;
 }
@@ -92,10 +100,57 @@ function envelope(original: unknown, shape: Shape, context: CaptureContext): unk
   });
 }
 
-/** Do not let observeField's catch hide an unmigrated wrapper refusal in a passing core test. */
+/** The shapes converted eagerly (HOST-INPUT-01), and what each of their own data fields becomes. */
+type EagerShape = "create" | "input" | "recovery" | "available";
+function eagerField(shape: EagerShape, key: PropertyKey, value: unknown, context: CaptureContext): unknown {
+  if ((shape === "create" && key === "authorityContext") || (shape === "input" && key === "payload") ||
+      (shape === "available" && (key === "definitionRevisions" || key === "runtimeContractRevisions" || key === "progressCodecs"))) {
+    // A Proxy at a byte root is a content issue the core answers (design check 01, HI01-CHK-06).
+    if (value !== null && (typeof value === "object" || typeof value === "function") && isProxy(value)) return value;
+    return root(value, context);
+  }
+  if (shape === "create" && key === "initialInput") return eager(value, "input", context);
+  if (shape === "recovery" && key === "available") return eager(value, "available", context);
+  return value;
+}
+
+/** One own descriptor field, read own-only, so a polluted `Object.prototype` never answers it. */
+function descriptorField(descriptor: object, key: string): unknown {
+  return apply(hasOwn, descriptor, [key]) ? (descriptor as Record<string, unknown>)[key] : undefined;
+}
+
+/** A shape-preserving, eagerly converted copy (design 01 §8.6). */
+function eager(original: unknown, shape: EagerShape, context: CaptureContext): unknown {
+  if (original === null || (typeof original !== "object" && typeof original !== "function")) return original;
+  if (isProxy(original)) return original;
+  if (typeof original === "function") return original;
+  const list = isArray(original);
+  const target: object = list ? [] : {};
+  setPrototypeOf(target, prototypeOf(original));
+  const keys = ownKeys(original);
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index] as PropertyKey;
+    const descriptor = ownDescriptor(original, key) as PropertyDescriptor;
+    const safe = create(null);
+    if (apply(hasOwn, descriptor, ["value"])) {
+      safe.value = list && key === "length" ? descriptorField(descriptor, "value") : eagerField(shape, key, descriptorField(descriptor, "value"), context);
+      safe.writable = descriptorField(descriptor, "writable");
+    } else {
+      safe.get = descriptorField(descriptor, "get");
+      safe.set = descriptorField(descriptor, "set");
+    }
+    safe.enumerable = descriptorField(descriptor, "enumerable");
+    safe.configurable = descriptorField(descriptor, "configurable");
+    defineProperty(target, key, safe);
+  }
+  return target;
+}
+
+/** Do not let a core catch hide an unmigrated wrapper refusal in a passing core test. */
 function invoke<T>(request: unknown, shape: Shape, submit: (envelope: unknown) => T): T {
   const context: CaptureContext = { failure: null };
-  const answer = submit(envelope(request, shape, context));
+  const prepared = shape === "create" || shape === "input" || shape === "recovery" ? eager(request, shape, context) : envelope(request, shape, context);
+  const answer = submit(prepared);
   if (context.failure !== null) throw context.failure;
   return answer;
 }

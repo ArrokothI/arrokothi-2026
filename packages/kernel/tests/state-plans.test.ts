@@ -26,6 +26,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { creationRequestIdKey, inputIdKey, type ExecutionView } from "../src/index.ts";
 import type { Plan } from "../src/plan.ts";
+import { copyCallerEntry } from "../src/host-input.ts";
 import { KernelState } from "../src/state.ts";
 import { ExecutionCoordinator } from "./binding-facade.ts";
 import { accepted, caller, createRequest, delayedDriver, outcomeFor, recordingDriver, refused, submissionFor, throwingDriver, unsafeDriver } from "./harness.ts";
@@ -120,6 +121,12 @@ function checkPlans(plans: readonly Applied[], kinds: readonly string[], before:
 }
 
 const author = caller("app-a", "tenant-a");
+/** HOST-INPUT-01: the state owner's listing takes the entry copy of a caller, as the coordinator passes it. */
+const copiedAuthor = (() => {
+  const copied = copyCallerEntry(author);
+  assert.ok(copied.ok);
+  return copied.actor;
+})();
 const AVAILABLE = { definitionRevisions: ["weekly-report@3"], runtimeContractRevisions: ["runtime-contract@1"], progressCodecs: ["inline-json@1"] };
 
 /** A fresh coordinator with one Execution whose first exchange is open. */
@@ -459,7 +466,7 @@ describe("CR1-2: the owner's views alias nothing it holds", () => {
       KernelState: {
         find: () => state.find(executionId),
         findCreation: () => state.findCreation(creationRequestIdKey({ producerNamespace: "app-a", scope: "tenant-a", requestKey: "report-17" })),
-        visibleExecutionIds: () => state.visibleExecutionIds(author),
+        visibleExecutionIds: () => state.visibleExecutionIds(copiedAuthor),
         deliveryStatus: () => state.deliveryStatus(executionId, first.activationId, 1),
         executionIds: () => state.executionIds(),
         postStateViolation: () => state.postStateViolation(executionId),

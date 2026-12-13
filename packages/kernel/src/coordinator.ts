@@ -109,6 +109,29 @@ import type { Activation, ActivationEvent, CancellationRequest, DeliverySettleme
 import { decidePolicy, readPolicyRule, sameRule, sortedRules, type PolicyRule } from "./admission.ts";
 import { identityTextIssue } from "./canonical-bytes.ts";
 import {
+  copyCallerEntry,
+  copyCreateEntry,
+  copyDispatchEntry,
+  copyFailureEntry,
+  copyInputEntry,
+  copyRecoveryEntry,
+  copyTakeoverEntry,
+  copyTargetEntry,
+  copyTimerEntry,
+  parseCopiedBytes,
+  reachesScope,
+  receivedType,
+  type CopiedApprover,
+  type CopiedCaller,
+  type CopiedConsentRequest,
+  type CopiedCreateRequest,
+  type CopiedEffectKey,
+  type CopiedInputContent,
+  type CopiedPolicyRule,
+  type CopiedPolicyScope,
+  type CopiedRuleKey,
+} from "./host-input.ts";
+import {
   ADAPTER_FAILURE_FALLBACK,
   attemptIdOf,
   effectIdOf,
@@ -164,8 +187,8 @@ import {
   creationRequestIdKey,
   inputIdKey,
   MISSING_SCOPE_SENTINEL,
-  mayReachScope,
   mintReceipt,
+  scanScopes,
   packIdentity,
   type AuthenticatedCaller,
   type CreationRequestId,
@@ -283,6 +306,7 @@ const PrimordialObjectFreeze = Object.freeze;
 const PrimordialReflectApply = Reflect.apply;
 /** `RangeError` for coordinator configuration misuse, from load time. */
 const PrimordialRangeError = RangeError;
+const PrimordialTypeError = TypeError;
 /** `Error` for an invariant no reachable state breaks, from load time. */
 const PrimordialError = Error;
 
@@ -512,16 +536,17 @@ interface AdmissionGuard {
 /** K2.1: what the internal test factory reaches the coordinator's private Effect machinery through. */
 export interface EffectAccess {
   readonly install: (coordinator: ExecutionCoordinator, adapter: AdapterHolder, contracts: ContractsHolder, limit: number) => void;
-  readonly inspect: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, executionId: string) => Result<EffectsView, RefusalRecord>;
+  /** HOST-INPUT-01: every member below takes only the facade's entry copies (`host-input.ts`). */
+  readonly inspect: (coordinator: ExecutionCoordinator, caller: CopiedCaller, executionId: string) => Result<EffectsView, RefusalRecord>;
   readonly pending: (coordinator: ExecutionCoordinator) => EffectKey[];
-  readonly attempt: (coordinator: ExecutionCoordinator, owner: unknown, key: EffectKey) => EffectAttemptAnswer;
+  readonly attempt: (coordinator: ExecutionCoordinator, owner: unknown, key: CopiedEffectKey) => EffectAttemptAnswer;
   /** K2.2b: the host entries and the two caller entries of production admission. */
   readonly claim: (coordinator: ExecutionCoordinator) => DispatchOwner;
-  readonly addRule: (coordinator: ExecutionCoordinator, rule: unknown) => PolicyChange;
-  readonly removeRule: (coordinator: ExecutionCoordinator, scope: unknown, ruleId: unknown) => PolicyChange;
-  readonly policy: (coordinator: ExecutionCoordinator, scope: unknown) => PolicyView;
-  readonly consent: (coordinator: ExecutionCoordinator, approver: Approver, request: unknown) => Result<ConsentAnswer, RefusalRecord>;
-  readonly withdraw: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, key: unknown) => Result<WithdrawAnswer, RefusalRecord>;
+  readonly addRule: (coordinator: ExecutionCoordinator, rule: CopiedPolicyRule) => PolicyChange;
+  readonly removeRule: (coordinator: ExecutionCoordinator, given: CopiedRuleKey) => PolicyChange;
+  readonly policy: (coordinator: ExecutionCoordinator, given: CopiedPolicyScope) => PolicyView;
+  readonly consent: (coordinator: ExecutionCoordinator, approver: CopiedApprover, request: CopiedConsentRequest) => Result<ConsentAnswer, RefusalRecord>;
+  readonly withdraw: (coordinator: ExecutionCoordinator, caller: CopiedCaller, key: CopiedEffectKey) => Result<WithdrawAnswer, RefusalRecord>;
 }
 
 let effectAccess: EffectAccess | null = null;
@@ -549,53 +574,36 @@ const UNUSABLE_CONTRACT: ContractReading = PrimordialObjectFreeze({ kind: "unusa
  * and impersonate are separate powers). The host supplies both lists as trusted authentication
  * context; the Kernel enforces the distinction.
  *
- * Full scan with no early exit, mirroring `mayReachScope`: work depends only on the list length,
- * never on where a match sits: callers with and without control authority cost the same number
- * of comparisons for the same list length.
+ * HOST-INPUT-01: the caller is the entry copy, so `controlScopes` is the copy's own frozen list of
+ * strings, or `undefined` when the host gave none. Ambient state cannot answer for an omitted power
+ * (amendment 02), and no host code runs here. The same full scan as `reachesScope`: work depends only on
+ * the list length, never on where a match sits.
  */
-const mayControlScope = (caller: AuthenticatedCaller, scope: string): boolean => {
-  // `controlScopes` is optional, so an ordinary read of a caller that has none reached
-  // `Object.prototype`: residue pollution left by an earlier observation granted control power the
-  // host never gave (amendment 02). `hostMember` answers from the caller's own chain only.
-  const controls = hostMember(caller, "controlScopes") as readonly string[] | undefined;
-  if (controls === undefined) return false;
-  let allowed = false;
-  for (let index = 0; index < controls.length; index += 1) {
-    if (controls[index] === scope) allowed = true;
-  }
-  return allowed;
+const mayControlScope = (caller: CopiedCaller, scope: string): boolean => {
+  const controls = caller.controlScopes;
+  return controls !== undefined && scanScopes(controls, scope);
 };
 
 /**
  * K1.3: whether the caller holds cancel power over `scope` (`cancelScopes`; design check 01 Q1).
  *
  * `authority.md` lists cancel as a separate power. Visibility, `controlScopes` (the three exchange
- * controls) and a submission grant each authorize something else, and none of them cancels. Read
- * through `hostMember` like `controlScopes`, with the same full scan.
+ * controls) and a submission grant each authorize something else, and none of them cancels. Read from
+ * the entry copy like `controlScopes`, with the same full scan.
  */
-const mayCancelScope = (caller: AuthenticatedCaller, scope: string): boolean => {
-  const cancels = hostMember(caller, "cancelScopes") as readonly string[] | undefined;
-  if (cancels === undefined) return false;
-  let allowed = false;
-  for (let index = 0; index < cancels.length; index += 1) {
-    if (cancels[index] === scope) allowed = true;
-  }
-  return allowed;
+const mayCancelScope = (caller: CopiedCaller, scope: string): boolean => {
+  const cancels = caller.cancelScopes;
+  return cancels !== undefined && scanScopes(cancels, scope);
 };
 
 /**
  * K2.2b: whether the approver holds the approve power over `scope` (`approveScopes`; owner choice B-01,
- * Q6). Visibility, control and cancel power do not approve. Read through `hostMember` like the other
+ * Q6). Visibility, control and cancel power do not approve. Read from the entry copy like the other
  * powers, with the same full scan.
  */
-const mayApproveScope = (approver: Approver, scope: string): boolean => {
-  const approves = hostMember(approver, "approveScopes") as readonly string[] | undefined;
-  if (approves === undefined) return false;
-  let allowed = false;
-  for (let index = 0; index < approves.length; index += 1) {
-    if (approves[index] === scope) allowed = true;
-  }
-  return allowed;
+const mayApproveScope = (approver: CopiedApprover, scope: string): boolean => {
+  const approves = approver.approveScopes;
+  return approves !== undefined && scanScopes(approves, scope);
 };
 
 /** K2.2b: identity text: a primitive string with a UTF-8 encoding within the value limit. */
@@ -895,18 +903,14 @@ interface AcceptedInput {
   readonly identity: string;
 }
 
-function acceptInputContent(content: InputContent, prefix: string): Result<AcceptedInput, ValueIssue[]> {
+function acceptInputContent(content: CopiedInputContent, prefix: string): Result<AcceptedInput, ValueIssue[]> {
   const issues: ValueIssue[] = [];
-  // The request envelope is caller-owned state: observe each field once and reuse that same
-  // observation for validation, retention and identity. Re-reading `content.kind` for validation
-  // and again for packing would let a shifting envelope validate as one kind and bind as another.
-  const kindField = observeField(content, "kind", `${prefix}kind`, issues);
-  const payloadField = observeField(content, "payload", `${prefix}payload`, issues);
-  const payload = payloadField.ok ? acceptCanonicalBytes(payloadField.observed) : null;
-  const subscriptionField = observeField(content, "subscriptionClass", `${prefix}subscriptionClass`, issues);
-  if (!kindField.ok || !payloadField.ok || payload === null || !subscriptionField.ok) return err(issues);
-  const kindObserved: unknown = kindField.observed;
-  const subscriptionObserved: unknown = subscriptionField.observed;
+  // HOST-INPUT-01: `content` is the entry copy, so each field is read once from Kernel-owned data and
+  // the same reading serves validation, retention and identity. The payload was copied at entry and is
+  // parsed here, at today's point, so its issues keep their order.
+  const kindObserved: unknown = content.kind;
+  const payload = parseCopiedBytes(content.payload);
+  const subscriptionObserved: unknown = content.subscriptionClass;
   const hasSubscription = subscriptionObserved !== undefined;
   // `kind` and `subscriptionClass` are packed into this input's content identity, so they are held
   // to the identity-text rule rather than only to the boundary-value rules.
@@ -948,21 +952,17 @@ interface AcceptedCreation {
 }
 
 function acceptCreationContent(
-  request: CreateExecutionRequest,
+  request: CopiedCreateRequest,
   validatedScope: string,
   deadlineSupported: boolean,
 ): Result<AcceptedCreation, ValueIssue[]> {
   const issues: ValueIssue[] = [];
-  // Each of these is packed into the creation content identity, so each is identity text.
-  // Observed once: `request.scope` itself is the caller-supplied `validatedScope` (checked before
-  // authorization in `createExecution` and reused here so auth and binding cannot see two scopes).
-  const definitionField = observeField(request, "definitionRevision", "definitionRevision", issues);
-  const runtimeField = observeField(request, "runtimeContractRevision", "runtimeContractRevision", issues);
-  const codecField = observeField(request, "progressCodec", "progressCodec", issues);
-  if (!definitionField.ok || !runtimeField.ok || !codecField.ok) return err(issues);
-  const definitionObserved: unknown = definitionField.observed;
-  const runtimeObserved: unknown = runtimeField.observed;
-  const codecObserved: unknown = codecField.observed;
+  // Each of these is packed into the creation content identity, so each is identity text. `request` is
+  // the entry copy (HOST-INPUT-01): each field was read once, at entry, and `validatedScope` is its
+  // `scope`, checked before authorization in `createExecution`.
+  const definitionObserved: unknown = request.definitionRevision;
+  const runtimeObserved: unknown = request.runtimeContractRevision;
+  const codecObserved: unknown = request.progressCodec;
   const scalars: [string, unknown][] = [
     ["definitionRevision", definitionObserved],
     ["runtimeContractRevision", runtimeObserved],
@@ -976,25 +976,23 @@ function acceptCreationContent(
     const scalar = scalars[scalarIndex] as [string, unknown];
     if (!acceptIdentityText(scalar[1], scalar[0], issues)) scalarsOk = false;
   }
-  const authorityField = observeField(request, "authorityContext", "authorityContext", issues);
-  const authorityContext = authorityField.ok ? acceptCanonicalBytes(authorityField.observed) : null;
-  const initialField = observeField(request, "initialInput", "initialInput", issues);
-  if (!authorityField.ok || authorityContext === null || !initialField.ok) return err(issues);
-  const initialObserved: unknown = initialField.observed;
+  // The byte root was copied at entry; it is parsed here, so its issues keep today's order.
+  const authorityContext = parseCopiedBytes(request.authorityContext);
   if (!authorityContext.ok) appendIssues(issues, located(authorityContext.issues, "authorityContext"));
+  // The copy kept the gate: a position that is not a non-null object (arrays included) is `null`.
+  const initialCopy = request.initialInput;
   const initialInput =
-    initialObserved !== undefined && initialObserved !== null && typeof initialObserved === "object"
-      ? acceptInputContent(initialObserved as InputContent, "initialInput.")
+    initialCopy !== null
+      ? acceptInputContent(initialCopy, "initialInput.")
       : (() => {
           appendIssue(issues, { path: "initialInput", code: "unsupported_form", message: "expected input content" });
           return err([] as ValueIssue[]) as Result<AcceptedInput, ValueIssue[]>;
         })();
   if (!initialInput.ok) appendIssues(issues, initialInput.error);
   // K1.3: the optional Execution deadline, observed once like every other creation field.
-  const deadlineField = observeField(request, "executionDeadline", "executionDeadline", issues);
-  const deadlineObserved: unknown = deadlineField.observed;
+  const deadlineObserved: unknown = request.executionDeadline;
   let executionDeadline: number | null = null;
-  if (deadlineField.ok && deadlineObserved !== undefined) {
+  if (deadlineObserved !== undefined) {
     if (typeof deadlineObserved !== "number" || !PrimordialNumberIsSafeInteger(deadlineObserved) || deadlineObserved < 0) {
       appendIssue(issues, { path: "executionDeadline", code: "unsupported_form", message: "expected a safe integer of at least 0" });
     } else if (!deadlineSupported) {
@@ -1004,7 +1002,7 @@ function acceptCreationContent(
     }
   }
 
-  if (!scalarsOk || !authorityContext.ok || !initialInput.ok || !deadlineField.ok || issues.length > 0) return err(issues);
+  if (!scalarsOk || !authorityContext.ok || !initialInput.ok || issues.length > 0) return err(issues);
   const definitionRevision = definitionObserved as string;
   const runtimeContractRevision = runtimeObserved as string;
   const progressCodec = codecObserved as string;
@@ -1053,16 +1051,17 @@ export class ExecutionCoordinator {
       install: (coordinator: ExecutionCoordinator, adapter: AdapterHolder, contracts: ContractsHolder, limit: number): void => {
         coordinator.#installEffects(adapter, contracts, limit);
       },
-      inspect: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, executionId: string): Result<EffectsView, RefusalRecord> =>
+      inspect: (coordinator: ExecutionCoordinator, caller: CopiedCaller, executionId: string): Result<EffectsView, RefusalRecord> =>
         coordinator.#inspectEffects(caller, executionId),
       pending: (coordinator: ExecutionCoordinator): EffectKey[] => coordinator.#pendingEffects(),
-      attempt: (coordinator: ExecutionCoordinator, owner: unknown, key: EffectKey): EffectAttemptAnswer => coordinator.#attemptEffect(owner, key),
+      attempt: (coordinator: ExecutionCoordinator, owner: unknown, key: CopiedEffectKey): EffectAttemptAnswer => coordinator.#attemptEffect(owner, key),
       claim: (coordinator: ExecutionCoordinator): DispatchOwner => coordinator.#claimDispatch(),
-      addRule: (coordinator: ExecutionCoordinator, rule: unknown): PolicyChange => coordinator.#addPolicyRule(rule),
-      removeRule: (coordinator: ExecutionCoordinator, scope: unknown, ruleId: unknown): PolicyChange => coordinator.#removePolicyRule(scope, ruleId),
-      policy: (coordinator: ExecutionCoordinator, scope: unknown): PolicyView => coordinator.#inspectPolicy(scope),
-      consent: (coordinator: ExecutionCoordinator, approver: Approver, request: unknown): Result<ConsentAnswer, RefusalRecord> => coordinator.#decideConsent(approver, request),
-      withdraw: (coordinator: ExecutionCoordinator, caller: AuthenticatedCaller, key: unknown): Result<WithdrawAnswer, RefusalRecord> => coordinator.#withdrawEffect(caller, key),
+      addRule: (coordinator: ExecutionCoordinator, rule: CopiedPolicyRule): PolicyChange => coordinator.#addPolicyRule(rule),
+      removeRule: (coordinator: ExecutionCoordinator, given: CopiedRuleKey): PolicyChange => coordinator.#removePolicyRule(given),
+      policy: (coordinator: ExecutionCoordinator, given: CopiedPolicyScope): PolicyView => coordinator.#inspectPolicy(given),
+      consent: (coordinator: ExecutionCoordinator, approver: CopiedApprover, request: CopiedConsentRequest): Result<ConsentAnswer, RefusalRecord> =>
+        coordinator.#decideConsent(approver, request),
+      withdraw: (coordinator: ExecutionCoordinator, caller: CopiedCaller, key: CopiedEffectKey): Result<WithdrawAnswer, RefusalRecord> => coordinator.#withdrawEffect(caller, key),
     });
   }
   // K11-R12-ID-01: there is deliberately no coordinator-wide acceptance counter, execution
@@ -1121,6 +1120,10 @@ export class ExecutionCoordinator {
    * strictly more informative than reporting a conflict.
    */
   createExecution(caller: AuthenticatedCaller, request: CreateExecutionRequest): Result<CreationAccepted, RefusalRecord> {
+    const copied = copyCreateEntry(caller, request);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const given = copied.given;
     // K11-R3-ID-03: contract revision 4 requires every request-naming field, including `scope`,
     // to be text before it is packed into an identity. A non-text or malformed-Unicode scope is
     // `malformed_value` naming `scope`, even when the caller is also unauthorized for it — so scope
@@ -1129,31 +1132,27 @@ export class ExecutionCoordinator {
     // scope it named. Authorization still precedes the key lookup, following
     // `execution-cycle.md`'s acceptance step 1: scope access before inspecting or disclosing
     // anything. A caller whose scope was revoked after it created an Execution is refused here
-    // rather than handed back the retained decision. The envelope is caller-owned state, so `scope`
-    // is observed once here and that same observation is reused for validation, authorization,
-    // binding and the record below — never re-read.
+    // rather than handed back the retained decision. HOST-INPUT-01: the request is the entry copy, so
+    // `scope` was read once, at entry, and that reading serves validation, authorization, binding and
+    // the record below.
     const scopeIssues: ValueIssue[] = [];
-    const scopeField = observeField(request, "scope", "scope", scopeIssues);
-    if (!scopeField.ok) {
-      return err(this.#refusal("malformed_value", `creation content is not an acceptable boundary value: ${explain(scopeIssues)}`, null));
-    }
-    const scopeObserved: unknown = scopeField.observed;
+    const scopeObserved: unknown = given.scope;
     if (!acceptIdentityText(scopeObserved, "scope", scopeIssues)) {
       return err(this.#refusal("malformed_value", `creation content is not an acceptable boundary value: ${explain(scopeIssues)}`, null));
     }
     const scope = scopeObserved as string;
-    if (!mayReachScope(caller, scope)) {
+    if (!reachesScope(actor, scope)) {
       return err(this.#refusal("unauthorized_scope", `caller cannot create an Execution in authority scope "${scope}"`, null));
     }
 
     // The creation key is not content — it never joins the content identity — but it is the text
     // the Creation request ID is packed from, so it is held to the same identity-text rule. Both are
     // checked before either is reported, so one call names every reason the request was refused.
-    // Observed once and reused for the lookup/binding below for the same single-observation reason.
+    // Read once, from the entry copy, and reused for the lookup/binding below.
     const keyIssues: ValueIssue[] = [];
-    const creationKeyField = observeField(request, "creationKey", "creationKey", keyIssues);
-    const keyOk = creationKeyField.ok && acceptIdentityText(creationKeyField.observed, "creationKey", keyIssues);
-    const content = acceptCreationContent(request, scope, this.#clock !== null);
+    const creationKeyObserved: unknown = given.creationKey;
+    const keyOk = acceptIdentityText(creationKeyObserved, "creationKey", keyIssues);
+    const content = acceptCreationContent(given, scope, this.#clock !== null);
     if (!keyOk || !content.ok) {
       // No spread: spread iteration consults the ambient `Symbol.iterator`, which content
       // observation in the same tick may have replaced.
@@ -1162,10 +1161,10 @@ export class ExecutionCoordinator {
       if (!content.ok) appendIssues(issues, content.error);
       return err(this.#refusal("malformed_value", `creation content is not an acceptable boundary value: ${explain(issues)}`, null));
     }
-    const creationKeyText = creationKeyField.observed as string;
+    const creationKeyText = creationKeyObserved as string;
 
     const creationRequestId: CreationRequestId = PrimordialObjectFreeze({
-      producerNamespace: caller.namespace,
+      producerNamespace: actor.namespace,
       scope,
       requestKey: creationKeyText,
     });
@@ -1210,7 +1209,7 @@ export class ExecutionCoordinator {
     const executionId = `execution-${creationRequestIdKey(creationRequestId)}`;
     const receipt = mintReceipt("creation", 1, executionId);
     const initialInputId: InputId = PrimordialObjectFreeze({
-      producerNamespace: caller.namespace,
+      producerNamespace: actor.namespace,
       destination: executionId,
       requestKey: creationKeyText,
     });
@@ -1275,13 +1274,13 @@ export class ExecutionCoordinator {
    * 5. Refuse before any acknowledgment when the mailbox is at its declared capacity.
    */
   submitInput(caller: AuthenticatedCaller, request: SubmitInputRequest): Result<InputAccepted, RefusalRecord> {
-    // Total destination observation (K11-R16-ID-01), from the envelope's own data only
-    // (R3-BLOCKING): the envelope is caller-owned, so reading it can throw, and a prototype above
-    // it must not answer a missing destination. An unreadable destination matches no minted
+    const copied = copyInputEntry(caller, request);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const given = copied.given;
+    // The destination, from the entry copy (HOST-INPUT-01): a non-text destination matches no minted
     // Execution ID and is answered exactly as a missing one, disclosing nothing.
-    const destinationSeen = observeOwn(request, "destination");
-    if (destinationSeen.threw) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const record = this.#visible(caller, destinationSeen.observed as string);
+    const record = this.#visible(actor, given.destination as string);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
 
     // The producer request key is the third member of the Input ID triple, so it is identity text
@@ -1290,9 +1289,9 @@ export class ExecutionCoordinator {
     // unknown destination, which discloses nothing. Observed once and reused below so validation
     // and binding cannot see two keys.
     const keyIssues: ValueIssue[] = [];
-    const requestKeyField = observeField(request, "requestKey", "requestKey", keyIssues);
-    const keyOk = requestKeyField.ok && acceptIdentityText(requestKeyField.observed, "requestKey", keyIssues);
-    const content = acceptInputContent(request, "");
+    const requestKeyObserved: unknown = given.requestKey;
+    const keyOk = acceptIdentityText(requestKeyObserved, "requestKey", keyIssues);
+    const content = acceptInputContent(given, "");
     // The last caller observation is above: the decision below is planned against this version.
     const basis = record.version;
     if (!keyOk || !content.ok) {
@@ -1301,10 +1300,10 @@ export class ExecutionCoordinator {
       if (!content.ok) appendIssues(issues, content.error);
       return err(this.#refusal("malformed_value", `input content is not an acceptable boundary value: ${explain(issues)}`, record));
     }
-    const requestKey = requestKeyField.observed as string;
+    const requestKey = requestKeyObserved as string;
 
     const inputId: InputId = PrimordialObjectFreeze({
-      producerNamespace: caller.namespace,
+      producerNamespace: actor.namespace,
       destination: record.executionId,
       requestKey,
     });
@@ -1422,33 +1421,25 @@ export class ExecutionCoordinator {
    * coordinator dispatches while the first exchange is unresolved.
    */
   dispatch(caller: AuthenticatedCaller, executionId: string, options: DispatchOptions): Result<DispatchAccepted, RefusalRecord> {
-    const record = this.#visible(caller, executionId);
+    const copied = copyDispatchEntry(caller, executionId, options);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const target = copied.target;
+    const given = copied.given;
+    const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
 
-    // K11-R4-DISP-01: `options` is caller-owned JavaScript state. The bound is observed exactly
-    // once into a local; validation, refusal reporting and batch selection all use that one
-    // observation. Reading `options.bound` three times lets a shifting getter validate as `1`
-    // and select as `0`, accepting a request under one value and committing under another.
-    // The integer test itself is the load-time reference: the observation (a getter) can replace
-    // the global before validation runs in the same tick. A non-object envelope has no bound to
-    // observe and is refused the same way, rather than throwing a `TypeError` out of the boundary.
-    // K11-R16-ID-01: the read itself can also throw (a revoked envelope, a throwing `bound`
-    // getter). That failure is an invalid bound, reported without stringifying caller state.
-    // R3-BLOCKING: the read is own-only, so ambient `Object.prototype`/`Array.prototype` state
-    // cannot answer a missing bound, and an array envelope (`[]`) owns none.
-    let boundObserved: unknown = undefined;
-    let boundUninspectable = false;
-    if (options !== null && typeof options === "object") {
-      const seen = observeOwn(options, "bound");
-      if (seen.threw) boundUninspectable = true;
-      else boundObserved = seen.observed;
-    }
+    // K11-R4-DISP-01: the bound is read exactly once into a local; validation, refusal reporting and
+    // batch selection all use that one reading. HOST-INPUT-01: it was read at entry, from the options'
+    // own data (a non-object options value owns no bound; an array owns none), so no getter or trap can
+    // run here, and an object bound is a marker that describes what it was without being read.
+    const boundObserved: unknown = given.bound;
     // The last caller observation is above: the decision below is planned against this version.
     const basis = record.version;
     if (!PrimordialNumberIsInteger(boundObserved) || (boundObserved as number) < 1) {
       // Only numbers are interpolated: anything else failing validation may be an object whose
       // `toString` trap throws, and the refusal reason must not invoke it.
-      const received = boundUninspectable ? "an uninspectable value" : typeof boundObserved === "number" ? `${boundObserved}` : typeof boundObserved;
+      const received = typeof boundObserved === "number" ? `${boundObserved}` : receivedType(boundObserved);
       return err(
         this.#refusal(
           "invalid_batch_bound",
@@ -1584,7 +1575,11 @@ export class ExecutionCoordinator {
    * No accepted state changes, so this mints no new receipt: it returns the dispatch intent's.
    */
   redeliver(caller: AuthenticatedCaller, executionId: string): Result<DispatchAccepted, RefusalRecord> {
-    const record = this.#visible(caller, executionId);
+    const copied = copyTargetEntry(caller, executionId);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const target = copied.target;
+    const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
 
     const intent = record.activation;
@@ -1630,7 +1625,11 @@ export class ExecutionCoordinator {
 
   /** A complete, freshly built snapshot. Reading acknowledges nothing and mutates nothing. */
   inspect(caller: AuthenticatedCaller, executionId: string): Result<ExecutionView, RefusalRecord> {
-    const record = this.#visible(caller, executionId);
+    const copied = copyTargetEntry(caller, executionId);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const target = copied.target;
+    const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
     return ok(record.inspection());
   }
@@ -1647,7 +1646,9 @@ export class ExecutionCoordinator {
    * reveal a hidden ID through its shape: the returned list contains exactly the visible IDs.
    */
   visibleExecutions(caller: AuthenticatedCaller): readonly string[] {
-    return this.#state.visibleExecutionIds(caller);
+    const copied = copyCallerEntry(caller);
+    if (!copied.ok) throw new PrimordialTypeError(copied.reason);
+    return this.#state.visibleExecutionIds(copied.actor);
   }
 
   // -- Outcome acceptance (K1.2) ---------------------------------------------
@@ -1690,9 +1691,15 @@ export class ExecutionCoordinator {
     envelope: OutcomeEnvelope,
     submission: SubmissionGrant,
   ): Result<OutcomeAccepted, RefusalRecord> {
+    // HOST-INPUT-01: the caller is copied before the Runtime envelope's executionId is observed, so no
+    // Runtime getter can change the powers or the attribution the decision uses. The envelope keeps its
+    // own capture rules.
+    const copied = copyCallerEntry(caller);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
     const executionSeen = observeOwn(envelope, "executionId");
     if (executionSeen.threw) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const record = this.#visible(caller, executionSeen.observed as string);
+    const record = this.#visible(actor, executionSeen.observed as string);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
 
     // Single Activation-identity observation, before capture and the replay lookup (DEC-10).
@@ -1962,7 +1969,7 @@ export class ExecutionCoordinator {
     // Effect-mode `completion_obligations_outstanding` refusal above, conservatively for any intent
     // (owner choice 01, decision 7); K1 mode holds no obligation record. K2.3 replaces it with the
     // disposition check.
-    return ok(this.#accept(record, intent, capture.outcome, caller, reading, basis));
+    return ok(this.#accept(record, intent, capture.outcome, actor, reading, basis));
   }
 
   /**
@@ -1996,13 +2003,18 @@ export class ExecutionCoordinator {
    * of minting an orphan receipt, delivering another attempt, or overwriting accepted evidence.
    */
   requestTakeover(caller: AuthenticatedCaller, executionId: string, request: TakeoverRequest): Result<TakeoverAccepted, RefusalRecord> {
-    const record = this.#visible(caller, executionId);
+    const copied = copyTakeoverEntry(caller, executionId, request);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const target = copied.target;
+    const given = copied.given;
+    const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const control = this.#requireControl(caller, record);
+    const control = this.#requireControl(actor, record);
     if (control !== null) return err(control);
 
     const issues: LocatedIssue[] = [];
-    const named = captureAttempt(request, issues);
+    const named = captureAttempt(given, issues);
     if (named === null) {
       return err(this.#refusal("malformed_value", `takeover request is not acceptable: ${explainDiagnosticIssues(issues, false)}`, record));
     }
@@ -2030,8 +2042,8 @@ export class ExecutionCoordinator {
     }
     let safe = false;
     try {
-      // `isSafeToReplace` is an optional Driver member. The request observed above may have
-      // installed an inherited one on `Object.prototype`, and an ordinary read of a Driver without it
+      // `isSafeToReplace` is an optional Driver member. Ambient state (residue of an earlier call) may
+      // have installed an inherited one on `Object.prototype`, and an ordinary read of a Driver without it
       // answered from there: a safety the Driver never established (amendment 02). `hostMember`
       // resolves the Driver's own member, including one its class supplies, and nothing ambient.
       const establish = hostMember(this.#driver, "isSafeToReplace");
@@ -2133,7 +2145,7 @@ export class ExecutionCoordinator {
             named.activationId,
             currentEpoch,
             `takeover to writer epoch ${writerEpoch} cleared the protocol-failure hold: ${clearedHold.reason}`,
-            caller.namespace,
+            actor.namespace,
             record.scope,
             writerEpoch,
           );
@@ -2186,13 +2198,18 @@ export class ExecutionCoordinator {
    * state owner (amendment 02).
    */
   recoverExecution(caller: AuthenticatedCaller, executionId: string, request: RecoveryRequest): Result<RecoveryDecision, RefusalRecord> {
-    const record = this.#visible(caller, executionId);
+    const copied = copyRecoveryEntry(caller, executionId, request);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const target = copied.target;
+    const given = copied.given;
+    const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const control = this.#requireControl(caller, record);
+    const control = this.#requireControl(actor, record);
     if (control !== null) return err(control);
 
     const issues: LocatedIssue[] = [];
-    const captured = captureRecovery(request, issues);
+    const captured = captureRecovery(given, issues);
     // The last caller observation is above: the decision below is planned against this version.
     const basis = record.version;
     if (captured === null) {
@@ -2227,7 +2244,7 @@ export class ExecutionCoordinator {
             "pinned_code_unavailable",
             "cleared_by_declaration",
             `compatible code declared available; cleared hold that had reported: ${cleared.reason}`,
-            caller.namespace,
+            actor.namespace,
             record.scope,
           ),
         };
@@ -2243,7 +2260,7 @@ export class ExecutionCoordinator {
       commit = {
         codeHold: hold,
         protocolFailureHold: exchange.protocolFailureHold,
-        history: holdHistoryRecord(pinned.activationId, pinned.writerEpoch, "pinned_code_unavailable", transition, missing, caller.namespace, record.scope),
+        history: holdHistoryRecord(pinned.activationId, pinned.writerEpoch, "pinned_code_unavailable", transition, missing, actor.namespace, record.scope),
       };
     }
     if (commit === null) {
@@ -2282,15 +2299,20 @@ export class ExecutionCoordinator {
    * recovery declaration, the hold, its record and the answer are built first and applied together.
    */
   reportProtocolFailure(caller: AuthenticatedCaller, executionId: string, report: ProtocolFailureReport): Result<RecoveryDecision, RefusalRecord> {
-    const record = this.#visible(caller, executionId);
+    const copied = copyFailureEntry(caller, executionId, report);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const target = copied.target;
+    const given = copied.given;
+    const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const control = this.#requireControl(caller, record);
+    const control = this.#requireControl(actor, record);
     if (control !== null) return err(control);
 
     const issues: LocatedIssue[] = [];
-    const named = captureAttempt(report, issues);
-    const diagnosticSeen = observeOwn(report, "diagnostic");
-    const diagnostic = diagnosticSeen.threw ? PROTOCOL_FAILURE_FALLBACK : boundDiagnostic(diagnosticSeen.observed, PROTOCOL_FAILURE_FALLBACK);
+    const named = captureAttempt(given, issues);
+    // The diagnostic is a scalar of the entry copy: an object becomes a marker, which bounds to the fallback.
+    const diagnostic = boundDiagnostic(given.diagnostic, PROTOCOL_FAILURE_FALLBACK);
     // The last caller observation is above: the decision below is planned against this version.
     const basis = record.version;
     if (named === null) {
@@ -2323,7 +2345,7 @@ export class ExecutionCoordinator {
     const commit: ControlCommit = {
       codeHold: exchange.codeHold,
       protocolFailureHold: hold,
-      history: holdHistoryRecord(named.activationId, currentEpoch, "protocol_failure", "entered", reason, caller.namespace, record.scope),
+      history: holdHistoryRecord(named.activationId, currentEpoch, "protocol_failure", "entered", reason, actor.namespace, record.scope),
     };
     const answer = ok({ activationId: named.activationId, writerEpoch: currentEpoch, recoveryHolds: holdsOf(commit), changed: true });
     const plan: ControlPlan = PrimordialObjectFreeze({
@@ -2392,16 +2414,13 @@ export class ExecutionCoordinator {
    * Timeout acceptance mints no receipt.
    */
   fireTimer(key: TimerKey): TimerFireAnswer {
-    const executionSeen = observeOwn(key, "executionId");
-    const kindSeen = observeOwn(key, "kind");
-    const generationSeen = observeOwn(key, "generation");
-    const executionId: unknown = executionSeen.observed;
-    const kind: unknown = kindSeen.observed;
-    const generation: unknown = generationSeen.observed;
+    const copied = copyTimerEntry(key);
+    if (!copied.ok) return { result: "unknown", reason: "malformed timer key", timeoutEventId: null };
+    const given = copied.given;
+    const executionId: unknown = given.executionId;
+    const kind: unknown = given.kind;
+    const generation: unknown = given.generation;
     const wellFormed =
-      !executionSeen.threw &&
-      !kindSeen.threw &&
-      !generationSeen.threw &&
       typeof executionId === "string" &&
       ((kind === "wait_deadline" && typeof generation === "number" && PrimordialNumberIsSafeInteger(generation) && generation >= 1) ||
         (kind === "execution_deadline" && generation === null));
@@ -2480,16 +2499,20 @@ export class ExecutionCoordinator {
    * reopened. One accepted after it loses (`submitOutcome`, CX-6).
    */
   cancelExecution(caller: AuthenticatedCaller, executionId: string): Result<CancellationDecision, RefusalRecord> {
-    const record = this.#visible(caller, executionId);
+    const copied = copyTargetEntry(caller, executionId);
+    if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
+    const actor = copied.actor;
+    const target = copied.target;
+    const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const power = this.#requireCancel(caller, record);
+    const power = this.#requireCancel(actor, record);
     if (power !== null) return err(power);
-    // The cancel-power read may run a host getter: the decision below is planned against this version.
+    // The decision below is planned against this version.
     const basis = record.version;
     if (isTerminal(record.state)) {
       return ok({ changed: false, state: record.state, cancellation: record.cancellation, result: record.result });
     }
-    const facts = cancellationOf(record, "explicit", caller.namespace, record.scope);
+    const facts = cancellationOf(record, "explicit", actor.namespace, record.scope);
     const request = facts.request;
     const answer = ok({ changed: true, state: "CANCELLED" as const, cancellation: facts.record, result: null });
     const plan: CancellationPlan = PrimordialObjectFreeze({
@@ -2573,7 +2596,7 @@ export class ExecutionCoordinator {
     record: ExecutionReader,
     intent: ExchangeReader,
     outcome: CapturedOutcome,
-    caller: AuthenticatedCaller,
+    caller: CopiedCaller,
     reading: ClockReading | null,
     basis: number,
   ): OutcomeAccepted {
@@ -2852,10 +2875,10 @@ export class ExecutionCoordinator {
    * This normalizes application-level lookup work. It does not claim cryptographic constant-time
    * string or hash-table behavior, which JavaScript does not provide; see `identity.ts`.
    */
-  #visible(caller: AuthenticatedCaller, executionId: string): ExecutionReader | null {
+  #visible(caller: CopiedCaller, executionId: string): ExecutionReader | null {
     const record = this.#state.find(executionId);
     const targetScope = record !== null ? record.scope : MISSING_SCOPE_SENTINEL;
-    if (!mayReachScope(caller, targetScope)) return null;
+    if (!reachesScope(caller, targetScope)) return null;
     return record;
   }
 
@@ -2870,7 +2893,7 @@ export class ExecutionCoordinator {
    * submission: visibility plus the separate current-attempt `SubmissionGrant` can authorize a
    * valid Outcome whose acceptance resolves the exchange and ends its holds (K1.2-DEC-20).
    */
-  #requireControl(caller: AuthenticatedCaller, record: ExecutionReader): RefusalRecord | null {
+  #requireControl(caller: CopiedCaller, record: ExecutionReader): RefusalRecord | null {
     if (mayControlScope(caller, record.scope)) return null;
     return this.#refusal(
       "unauthorized_control",
@@ -2883,7 +2906,7 @@ export class ExecutionCoordinator {
    * K1.3: the cancel power check, after visibility. A visible caller without the Execution's scope in
    * `cancelScopes` is refused as `unauthorized_control`, with the Execution named and nothing changed.
    */
-  #requireCancel(caller: AuthenticatedCaller, record: ExecutionReader): RefusalRecord | null {
+  #requireCancel(caller: CopiedCaller, record: ExecutionReader): RefusalRecord | null {
     if (mayCancelScope(caller, record.scope)) return null;
     return this.#refusal(
       "unauthorized_control",
@@ -2980,7 +3003,7 @@ export class ExecutionCoordinator {
   }
 
   /** The caller's view of one Execution's intents, bindings and attempts, scoped exactly like `inspect`. */
-  #inspectEffects(caller: AuthenticatedCaller, executionId: string): Result<EffectsView, RefusalRecord> {
+  #inspectEffects(caller: CopiedCaller, executionId: string): Result<EffectsView, RefusalRecord> {
     const record = this.#visible(caller, executionId);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
     return ok(record.effectsView());
@@ -3028,7 +3051,7 @@ export class ExecutionCoordinator {
    * (`readPolicyRule`); an identical re-add changes nothing, and other content under the same ID is
    * `rule_conflict`. An accepted change advances that scope's version only.
    */
-  #addPolicyRule(value: unknown): PolicyChange {
+  #addPolicyRule(value: CopiedPolicyRule): PolicyChange {
     const reading = readPolicyRule(value);
     if (!reading.ok) return PrimordialObjectFreeze({ accepted: false as const, code: reading.code, path: reading.path });
     const rule = reading.rule;
@@ -3051,7 +3074,9 @@ export class ExecutionCoordinator {
   }
 
   /** Removes one rule from its scope's ledger. Removing an unknown ID is `unknown_rule` and changes nothing. */
-  #removePolicyRule(scope: unknown, ruleId: unknown): PolicyChange {
+  #removePolicyRule(given: CopiedRuleKey): PolicyChange {
+    const scope: unknown = given.scope;
+    const ruleId: unknown = given.ruleId;
     if (!isIdentityText(scope)) return PrimordialObjectFreeze({ accepted: false as const, code: "invalid_text", path: "scope" });
     if (!isIdentityText(ruleId)) return PrimordialObjectFreeze({ accepted: false as const, code: "invalid_text", path: "ruleId" });
     const basis = this.#state.policy(scope).version;
@@ -3071,7 +3096,8 @@ export class ExecutionCoordinator {
   }
 
   /** One scope's version and rules, sorted by rule ID. A host read. */
-  #inspectPolicy(scope: unknown): PolicyView {
+  #inspectPolicy(given: CopiedPolicyScope): PolicyView {
+    const scope: unknown = given.scope;
     if (!isIdentityText(scope)) throw new PrimordialRangeError("scope must be identity text");
     const ledger = this.#state.policy(scope);
     return PrimordialObjectFreeze({ scope, version: ledger.version, rules: sortedRules(ledger.rules) });
@@ -3088,23 +3114,20 @@ export class ExecutionCoordinator {
    * `already_attempted`, each recording nothing. Otherwise the decision takes the next acceptance
    * position and mints no receipt.
    */
-  #decideConsent(approver: Approver, request: unknown): Result<ConsentAnswer, RefusalRecord> {
-    const executionSeen = observeOwn(request, "executionId");
-    const effectSeen = observeOwn(request, "effectId");
-    const contractSeen = observeOwn(request, "contract");
-    const decisionSeen = observeOwn(request, "decision");
-    const executionId: unknown = executionSeen.threw ? undefined : executionSeen.observed;
+  #decideConsent(approver: CopiedApprover, request: CopiedConsentRequest): Result<ConsentAnswer, RefusalRecord> {
+    const executionId: unknown = request.executionId;
     const record = this.#visible(approver, typeof executionId === "string" ? executionId : "");
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const effectId: unknown = effectSeen.threw ? undefined : effectSeen.observed;
+    // The approver and the request are the entry copy (HOST-INPUT-01), so no host code runs in this method:
+    // the attribution and the basis are read once, here, before any accepted state the decision uses.
+    const namespace = approver.namespace;
+    const basis = record.version;
+    const effectId: unknown = request.effectId;
     const intent = typeof effectId === "string" ? record.intent(effectId) : null;
     if (intent === null) return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "unknown_effect" as const }));
     if (!mayApproveScope(approver, record.scope)) return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "not_authorized" as const }));
-    // Attribution can reenter too. Bind the basis and decide against the live reader only afterwards.
-    const namespace = approver.namespace;
-    const basis = record.version;
-    const contract: unknown = contractSeen.threw ? undefined : contractSeen.observed;
-    const decision: unknown = decisionSeen.threw ? undefined : decisionSeen.observed;
+    const contract: unknown = request.contract;
+    const decision: unknown = request.decision;
     if (!isIdentityText(contract) || (decision !== "approve" && decision !== "deny")) {
       return ok(PrimordialObjectFreeze({ accepted: false as const, reason: "malformed_request" as const }));
     }
@@ -3137,19 +3160,18 @@ export class ExecutionCoordinator {
    * (owner choice B-02); then `execution_ended`, `not_committed`, `refused`. Otherwise it takes the next acceptance
    * position and every later attempt answers `withdrawn`.
    */
-  #withdrawEffect(caller: AuthenticatedCaller, key: unknown): Result<WithdrawAnswer, RefusalRecord> {
-    const executionSeen = observeOwn(key, "executionId");
-    const effectSeen = observeOwn(key, "effectId");
-    const executionId: unknown = executionSeen.threw ? undefined : executionSeen.observed;
+  #withdrawEffect(caller: CopiedCaller, key: CopiedEffectKey): Result<WithdrawAnswer, RefusalRecord> {
+    const executionId: unknown = key.executionId;
     const record = this.#visible(caller, typeof executionId === "string" ? executionId : "");
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    const effectId: unknown = effectSeen.threw ? undefined : effectSeen.observed;
+    // The caller and the key are the entry copy (HOST-INPUT-01), so no host code runs in this method: the
+    // attribution and the basis are read once, here, before any accepted state the decision uses.
+    const namespace = caller.namespace;
+    const basis = record.version;
+    const effectId: unknown = key.effectId;
     const intent = typeof effectId === "string" ? record.intent(effectId) : null;
     if (intent === null) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "unknown_effect" as const }));
     if (!mayCancelScope(caller, record.scope)) return ok(PrimordialObjectFreeze({ withdrawn: false as const, reason: "not_authorized" as const }));
-    // Attribution can reenter too. Bind the basis and decide against the live reader only afterwards.
-    const namespace = caller.namespace;
-    const basis = record.version;
     const repeated = record.withdrawal(intent.effectId);
     if (repeated !== null) return ok(PrimordialObjectFreeze({ withdrawn: true as const, repeated: true, withdrawal: repeated }));
     const admitted = record.admission(intent.effectId);
@@ -3199,7 +3221,8 @@ export class ExecutionCoordinator {
 
   /**
    * Attempts one committed intent once (design B-01 §1.2, as amended by owner choice B-01).
-   * 1. The key is observed once, own fields only: foreign point K.
+   * 1. The key is the facade's entry copy (HOST-INPUT-01): foreign point K is gone, and an accessor or
+   *    Proxy key was refused with `unknown_effect` before this method ran.
    * 2. `stale_dispatcher` unless `owner` is the current dispatch owner.
    * 3. `unknown_effect`, `execution_ended`, `not_committed`, `already_attempted`, `refused` (from the
    *    recorded refusal), `withdrawn`, then `admission_in_progress`.
@@ -3212,14 +3235,12 @@ export class ExecutionCoordinator {
    * K2.2a's second check is dropped (owner choice B-01, Q4): nothing foreign runs between the check's
    * answer and the commit, so a second check could only repeat the first.
    */
-  #attemptEffect(owner: unknown, key: EffectKey): EffectAttemptAnswer {
+  #attemptEffect(owner: unknown, key: CopiedEffectKey): EffectAttemptAnswer {
     const mode = this.#effects as EffectMode;
-    const executionSeen = observeOwn(key, "executionId");
-    const effectSeen = observeOwn(key, "effectId");
     if (!this.#currentOwner(owner)) return STALE_DISPATCHER;
-    const executionId: unknown = executionSeen.observed;
-    const effectId: unknown = effectSeen.observed;
-    if (executionSeen.threw || effectSeen.threw || typeof executionId !== "string" || typeof effectId !== "string") return UNKNOWN_EFFECT;
+    const executionId: unknown = key.executionId;
+    const effectId: unknown = key.effectId;
+    if (typeof executionId !== "string" || typeof effectId !== "string") return UNKNOWN_EFFECT;
     const blocked = this.#attemptBlocked(executionId, effectId);
     if (blocked !== null) return blocked;
     const guardKey = packIdentity([executionId, effectId]);

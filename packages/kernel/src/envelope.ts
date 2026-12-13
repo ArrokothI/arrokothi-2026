@@ -13,6 +13,7 @@
  * `hostMember` applies the same rule to an optional member of a trusted host object (amendment 02).
  */
 
+import { markedReceived } from "./host-input.ts";
 import { appendAllOwn, appendOwn, descriptorGetter, descriptorValue, isDataDescriptor, readAt } from "./own-array.ts";
 import { identityTextIssue, isProxyValue, type ValueIssue } from "./values.ts";
 
@@ -181,10 +182,15 @@ export function acceptIdentityText(value: unknown, label: string, issues: Locate
     // then describe the target. Total classification (K11-R16-ID-01): the classifier runs on
     // caller-owned values, so any throw must become the same located refusal — never an exception
     // escaping the boundary.
+    // HOST-INPUT-01: an entry copy holds an object or function scalar as a frozen marker that already
+    // names it, so the reason describes what the host passed, unchanged, without reading it again.
+    const marked = markedReceived(value);
     let received: string;
     try {
       received =
-        value === null
+        marked !== null
+          ? marked
+          : value === null
           ? "null"
           : (typeof value === "object" || typeof value === "function") && isProxyValue(value)
             ? "a Proxy"

@@ -24,15 +24,17 @@
  * mutation forms); casts of `unknown`/`any` to primitives or lists; frozenness of what foreign code is
  * handed. Deliberately evasive programs are outside its acceptance (amendment 03 item 3).
  *
- * K22B-R02-01: checkPlanner does not classify reads of required host members such as
- * caller.namespace and approver.namespace as callbacks. A getter can reenter before attribution
- * finishes. CS-NS-withdraw-* and CS-NS-approve-* exercise these reads at runtime (ABL-B15/B16).
+ * HOST-INPUT-01: every public entry copies its host inputs first (`host-input.ts`), so no caller or
+ * request getter runs inside a planner, and `checkPlanner` keeps its callback model only for the calls
+ * that really run host code mid-operation: the Driver, the clock, ports, adapters and Outcome-envelope
+ * observation. `checkEntryCopies` below holds the entries to that shape.
  */
 
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { COPIED_TYPES, ENTRY_TABLE, HANDOFFS, HOST_TYPES, type EntryRow } from "./host-input-entries.ts";
 import { ACCESSOR_PLANNERS, OPERATIONAL_MUTATIONS } from "./zone-inventory.ts";
 
 export const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
@@ -159,9 +161,13 @@ const runsAfterLoad = (node: ts.Node): boolean => {
 
 const isAssignmentOperator = (kind: ts.SyntaxKind): boolean => kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
 
+/** An ambient `declare` statement: type-checking only, it emits no code (HOST-INPUT-01's brand symbol). */
+const isAmbientStatement = (node: ts.Node): boolean =>
+  ts.isVariableStatement(node) && node.modifiers !== undefined && node.modifiers.some(modifier => modifier.kind === ts.SyntaxKind.DeclareKeyword);
+
 /** Type-level nodes: they never evaluate, so no rule applies inside them. */
 const isTypeLevel = (node: ts.Node): boolean =>
-  ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isTypeParameterDeclaration(node);
+  ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isTypeParameterDeclaration(node) || isAmbientStatement(node);
 
 /** The name of the function or method that owns `node`, for owner checks and messages. */
 export const ownerName = (node: ts.Node): string => {
@@ -566,6 +572,9 @@ const ENVELOPE_SAFE_PRIMORDIALS: ReadonlySet<string> = new Set([
   "Object.getOwnPropertySymbols#0",
   "Reflect.ownKeys#0",
   "Object.prototype.hasOwnProperty#this",
+  // HOST-INPUT-01: the entry copy asks whether a holder is a Proxy before anything else. `isProxy` reads
+  // an internal slot of its argument and runs no trap, getter or conversion.
+  "UtilTypes.isProxy#0",
 ]);
 
 // -- Callee resolution (shared by the envelope rule and the effect analysis) ------
@@ -2337,4 +2346,233 @@ export function summaries(analysis: EffectAnalysis): Map<string, string> {
     out.set(`${basename(fn.getSourceFile().fileName)}:${fn.getStart()} ${fnName(fn) ?? "<anonymous>"}`, `mutated=${text(summary.mutated)} returned=${text(summary.returned)} fresh=${summary.returnsFresh} foreign=${summary.foreign} calls=${[...summary.callsParameters].sort().join(",")}`);
   }
   return out;
+}
+
+// -- HOST-INPUT-01: the entry copies (design 01 §8.4) ----------------------------------------------------
+
+/** One report of `checkEntryCopies`: the rule it breaks and where. */
+export interface EntryReport {
+  readonly rule: "table" | "R1" | "R2" | "R2b" | "R3" | "R3b" | "R4" | "R5";
+  readonly text: string;
+}
+
+const HOST_TYPE_NAMES: ReadonlySet<string> = new Set(HOST_TYPES);
+const COPIED_TYPE_NAMES: ReadonlySet<string> = new Set(COPIED_TYPES);
+
+/** Whether a type annotation names one of `names` anywhere inside it. */
+const annotationNames = (node: ts.TypeNode | undefined, names: ReadonlySet<string>): boolean => {
+  let found = false;
+  const visit = (current: ts.Node): void => {
+    if (ts.isTypeReferenceNode(current)) {
+      const name = ts.isIdentifier(current.typeName) ? current.typeName.text : current.typeName.right.text;
+      if (names.has(name)) found = true;
+    }
+    ts.forEachChild(current, visit);
+  };
+  if (node !== undefined) visit(node);
+  return found;
+};
+
+/** Whether a checked type is, or has a union or intersection part that is, one of `names`. */
+const typeNames = (type: ts.Type, names: ReadonlySet<string>): boolean => {
+  const own = [type.aliasSymbol?.getName(), type.getSymbol()?.getName()];
+  if (own.some((name) => name !== undefined && names.has(name))) return true;
+  if (type.isUnionOrIntersection()) return type.types.some((part) => typeNames(part, names));
+  return false;
+};
+
+/** The entry's function: a public method of `ExecutionCoordinator`, or the facade member's arrow function. */
+const entryFunction = (zone: Zone, row: EntryRow): Fn | undefined => {
+  for (const source of sourcesOf(zone)) {
+    const file = basename(source.fileName);
+    if (row.surface === "coordinator" && file !== "coordinator.ts") continue;
+    if (row.surface === "facade" && file !== "effect-mode.ts") continue;
+    let found: Fn | undefined;
+    const visit = (node: ts.Node): void => {
+      if (found !== undefined) return;
+      if (row.surface === "coordinator" && ts.isMethodDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === row.name &&
+          ts.isClassDeclaration(node.parent) && node.parent.name?.text === "ExecutionCoordinator") found = node;
+      if (row.surface === "facade" && ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === row.name &&
+          (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) && enclosingFn(node)?.kind === ts.SyntaxKind.FunctionDeclaration &&
+          (enclosingFn(node) as ts.FunctionDeclaration).name?.text === "createTestEffectCoordinator") found = node.initializer as Fn;
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
+
+/** Every reference to `symbol` inside `body`, shorthand properties (`{ caller }`) included. */
+const referencesTo = (checker: ts.TypeChecker, body: ts.Node, symbol: ts.Symbol): ts.Node[] => {
+  const out: ts.Node[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isShorthandPropertyAssignment(node)) {
+      if (checker.getShorthandAssignmentValueSymbol(node) === symbol) out.push(node);
+      if (node.objectAssignmentInitializer !== undefined) visit(node.objectAssignmentInitializer);
+      return;
+    }
+    if (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol) out.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return out;
+};
+
+/** Whether `statement` is the refusal return: `if (!<name>.ok) return …;` or `… throw …;`, with no `else`. */
+const isRefusalStatement = (statement: ts.Statement | undefined, name: string): boolean => {
+  if (statement === undefined || !ts.isIfStatement(statement) || statement.elseStatement !== undefined) return false;
+  const condition = statement.expression;
+  if (!ts.isPrefixUnaryExpression(condition) || condition.operator !== ts.SyntaxKind.ExclamationToken) return false;
+  const operand = condition.operand;
+  if (!ts.isPropertyAccessExpression(operand) || operand.name.text !== "ok" || !ts.isIdentifier(operand.expression) || operand.expression.text !== name) return false;
+  const then = ts.isBlock(statement.thenStatement) && statement.thenStatement.statements.length === 1 ? statement.thenStatement.statements[0]! : statement.thenStatement;
+  return ts.isReturnStatement(then) || ts.isThrowStatement(then);
+};
+
+/** The parameter lists of a handoff function: by declared name, and an `EffectAccess` member in both its interface and its static accessor. */
+const handoffFunctions = (zone: Zone, file: string, fn: string): ts.NodeArray<ts.ParameterDeclaration>[] => {
+  const out: ts.NodeArray<ts.ParameterDeclaration>[] = [];
+  for (const source of sourcesOf(zone)) {
+    if (basename(source.fileName) !== file) continue;
+    const member = fn.startsWith("EffectAccess.") ? fn.slice("EffectAccess.".length) : null;
+    const visit = (node: ts.Node): void => {
+      if (member !== null) {
+        if (ts.isPropertySignature(node) && ts.isIdentifier(node.name) && node.name.text === member && ts.isInterfaceDeclaration(node.parent) &&
+            node.parent.name.text === "EffectAccess" && node.type !== undefined && ts.isFunctionTypeNode(node.type)) out.push(node.type.parameters);
+        if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === member && ts.isArrowFunction(node.initializer)) {
+          for (let current: ts.Node | undefined = node.parent; current !== undefined; current = current.parent) {
+            if (ts.isClassStaticBlockDeclaration(current)) {
+              out.push(node.initializer.parameters);
+              break;
+            }
+          }
+        }
+      } else if ((ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node)) && node.name !== undefined && node.name.getText() === fn) {
+        out.push(node.parameters);
+      } else if (ts.isArrowFunction(node) && ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name) && node.parent.name.text === fn) {
+        out.push(node.parameters);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return out;
+};
+
+/**
+ * HOST-INPUT-01's static rules over the entry table (design 01 §8.4):
+ * - R1: each host parameter of an entry is referenced exactly once in its body, by symbol, as the
+ *   argument of the entry's copier at the position the table names;
+ * - R2: the copier call is the body's first statement, and the refusal return its second;
+ * - R2b: the source parameters are simple identifiers with no default, rest or `?`, and equal the row;
+ * - R3: a host type is a parameter type only on a table entry, in `host-input.ts`, or on `mayReachScope`;
+ * - R3b: each private consumer in the handoff table declares its copied type exactly;
+ * - R4: outside `host-input.ts`, no assertion to a copied type and no spread of a copied value;
+ * - R5: `effectModeAccess()` is called only from `effect-mode.ts`.
+ * The claim is bounded to the declared entries and types (017 L-11): erased types cannot police a direct
+ * JavaScript import of the bridge, and a deliberately evasive program is outside it.
+ */
+export function checkEntryCopies(zone: Zone): EntryReport[] {
+  const reports: EntryReport[] = [];
+  const report = (rule: EntryReport["rule"], text: string): void => {
+    reports.push({ rule, text });
+  };
+  const entryFunctions = new Set<ts.Node>();
+
+  for (const row of ENTRY_TABLE) {
+    const fn = entryFunction(zone, row);
+    if (fn === undefined) {
+      report("table", `${row.name}: no ${row.surface} entry of that name`);
+      continue;
+    }
+    entryFunctions.add(fn);
+    // R2b: the parameter list is the row's.
+    if (fn.parameters.length !== row.parameters.length) report("R2b", `${row.name}: ${fn.parameters.length} source parameters, the table names ${row.parameters.length}`);
+    fn.parameters.forEach((parameter, index) => {
+      const declared = row.parameters[index];
+      if (!ts.isIdentifier(parameter.name) || declared === undefined || parameter.name.text !== declared.name) report("R2b", `${row.name}: parameter ${index} is ${parameter.name.getText()}, the table names ${declared?.name ?? "none"}`);
+      if (parameter.initializer !== undefined || parameter.dotDotDotToken !== undefined || parameter.questionToken !== undefined) report("R2b", `${row.name}: parameter ${parameter.name.getText()} has a default, rest or optional marker`);
+    });
+    if (row.copier === null) continue;
+    const body = fn.body;
+    if (body === undefined || !ts.isBlock(body)) {
+      report("R2", `${row.name}: the body is not a block that starts with the copy`);
+      continue;
+    }
+    // R2: the copy, then the refusal return.
+    const first = body.statements[0];
+    const declaration = first !== undefined && ts.isVariableStatement(first) && first.declarationList.declarations.length === 1 ? first.declarationList.declarations[0]! : undefined;
+    const copy = declaration?.initializer !== undefined ? strip(declaration.initializer) : undefined;
+    const copyCall = copy !== undefined && ts.isCallExpression(copy) && ts.isIdentifier(copy.expression) && copy.expression.text === row.copier ? copy : undefined;
+    if (copyCall === undefined || declaration === undefined || !ts.isIdentifier(declaration.name)) report("R2", `${row.name}: the first statement is not the ${row.copier} call`);
+    else if (row.refusal !== "none" && !isRefusalStatement(body.statements[1], declaration.name.text)) report("R2", `${row.name}: the second statement is not the refusal return`);
+    // R1: one reference per host parameter, as its copier argument. R1 judges against the copier call
+    // wherever it sits, so a misplaced copy is R2's report alone.
+    let located: ts.CallExpression | undefined = copyCall;
+    const locate = (node: ts.Node): void => {
+      if (located !== undefined) return;
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === row.copier) located = node;
+      else ts.forEachChild(node, locate);
+    };
+    locate(body);
+    for (const parameter of fn.parameters) {
+      if (!ts.isIdentifier(parameter.name)) continue;
+      const declared = row.parameters.find((item) => item.name === (parameter.name as ts.Identifier).text);
+      if (declared === undefined || declared.role !== "host") continue;
+      const symbol = zone.checker.getSymbolAtLocation(parameter.name);
+      if (symbol === undefined) continue;
+      const references = referencesTo(zone.checker, body, symbol);
+      const position = row.copied.indexOf(declared.name);
+      const asArgument = (node: ts.Node): boolean => located !== undefined && node.parent === located && located.arguments[position] === node;
+      if (references.length !== 1 || !asArgument(references[0]!)) {
+        for (const reference of references) if (!asArgument(reference)) report("R1", `${row.name}: ${declared.name} referenced outside its copy: ${spelling(reference.parent).slice(0, 80)}`);
+        if (references.length === 0 || !references.some(asArgument)) report("R1", `${row.name}: ${declared.name} is not an argument of ${row.copier} at position ${position}`);
+      }
+    }
+  }
+
+  for (const source of sourcesOf(zone)) {
+    const file = basename(source.fileName);
+    const visit = (node: ts.Node): void => {
+      if (isTypeLevel(node)) return;
+      // R3: host types on parameters.
+      if (isFn(node) && file !== "host-input.ts" && !entryFunctions.has(node) && ownerName(node) !== "mayReachScope") {
+        for (const parameter of node.parameters) {
+          const hosted = parameter.type !== undefined ? annotationNames(parameter.type, HOST_TYPE_NAMES) : typeNames(zone.checker.getTypeAtLocation(parameter), HOST_TYPE_NAMES);
+          if (hosted) report("R3", `${file}:${lineOf(parameter)} ${ownerName(node)}: parameter ${parameter.name.getText()} has a host type`);
+        }
+      }
+      if (file !== "host-input.ts") {
+        // R4: assertions to a copied type, and spreads of a copied value.
+        if ((ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) && annotationNames(node.type, COPIED_TYPE_NAMES)) report("R4", `${file}:${lineOf(node)} an assertion to a copied type: ${spelling(node).slice(0, 80)}`);
+        if ((ts.isSpreadAssignment(node) || ts.isSpreadElement(node)) && typeNames(zone.checker.getTypeAtLocation(node.expression), COPIED_TYPE_NAMES)) report("R4", `${file}:${lineOf(node)} a spread of a copied value: ${spelling(node).slice(0, 80)}`);
+      }
+      // R5: the Effect bridge.
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "effectModeAccess" && file !== "effect-mode.ts") report("R5", `${file}:${lineOf(node)} effectModeAccess() called outside effect-mode.ts`);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+
+  // R3b: the handoff table.
+  for (const handoff of HANDOFFS) {
+    const lists = handoffFunctions(zone, handoff.file, handoff.fn);
+    if (lists.length === 0) {
+      report("R3b", `${handoff.file} ${handoff.fn}: not found`);
+      continue;
+    }
+    for (const parameters of lists) {
+      const parameter = parameters[handoff.position];
+      if (parameter === undefined) {
+        report("R3b", `${handoff.file} ${handoff.fn}: no parameter ${handoff.position}`);
+        continue;
+      }
+      // A host type here is R3's report, so the two rules stay disjoint.
+      if (annotationNames(parameter.type, HOST_TYPE_NAMES)) continue;
+      const declared = parameter.type === undefined ? "<none>" : parameter.type.getText().replace(/\s+/g, " ");
+      if (declared !== handoff.type) report("R3b", `${handoff.file} ${handoff.fn}: parameter ${handoff.position} is ${declared}, not ${handoff.type}`);
+    }
+  }
+  return reports;
 }

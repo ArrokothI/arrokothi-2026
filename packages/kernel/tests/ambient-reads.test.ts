@@ -158,8 +158,7 @@ describe("correction DEC-8: every access that could reach a member its object do
       "constructor emissionsPerOutcome",
       "constructor mailboxCapacity",
       "createTestEffectCoordinator admission", "createTestEffectCoordinator effectsPerOutcome", "isClock now",
-      "mayApproveScope approveScopes", "mayCancelScope cancelScopes",
-      "mayControlScope controlScopes",
+      // HOST-INPUT-01: the three power helpers read the entry copy's own lists, not the host caller.
       "readClock now",
       "requestTakeover isSafeToReplace",
     ]);

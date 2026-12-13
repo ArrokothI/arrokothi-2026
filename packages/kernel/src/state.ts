@@ -53,7 +53,8 @@ import type {
   EffectsView,
   WithdrawalRecord,
 } from "./effect-dispatch.ts";
-import { creationRequestIdKey, inputIdKey, mayReachScope, type AuthenticatedCaller, type InputId, type Receipt } from "./identity.ts";
+import { reachesScope, type CopiedCaller } from "./host-input.ts";
+import { creationRequestIdKey, inputIdKey, type InputId, type Receipt } from "./identity.ts";
 import type {
   ActivationView,
   CancellationView,
@@ -679,9 +680,10 @@ export class KernelState {
    *
    * The Execution map is the listing, as it was before the owner existed: an Execution is listed exactly
    * when `find` returns it, whichever creation publication faulted, and a creation that publishes an ID
-   * again keeps that ID's place (CR1-R1-CREATION-01).
+   * again keeps that ID's place (CR1-R1-CREATION-01). `caller` is the entry copy (HOST-INPUT-01), so
+   * each scan reads the copy's own frozen list and runs no host code.
    */
-  visibleExecutionIds(caller: AuthenticatedCaller): string[] {
+  visibleExecutionIds(caller: CopiedCaller): string[] {
     const visible: string[] = [];
     // `Map.forEach` through the load-time reference: neither the `values()` iterator protocol
     // (`Symbol.iterator`) nor `Array.prototype.push` is consulted, and each visible ID is installed
@@ -690,7 +692,7 @@ export class KernelState {
     // value of its own, so the pollution it has to survive is the residue of an earlier call).
     PrimordialReflectApply(PrimordialMapForEach, this.#executions, [
       (record: ExecutionRecord) => {
-        if (mayReachScope(caller, record.scope)) appendOwn(visible, record.executionId);
+        if (reachesScope(caller, record.scope)) appendOwn(visible, record.executionId);
       },
     ]);
     return visible;
