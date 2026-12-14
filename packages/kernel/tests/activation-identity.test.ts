@@ -272,19 +272,37 @@ for (const surface of ["outcome", "takeover", "recover", "protocol"] as const) {
     const { who, driver, kernel, executionId, view } = setup();
     const open = accepted(kernel.dispatch(who, executionId, { bound: 1 }));
     let reads = 0;
-    const request = { executionId, get activationId() { reads++; return "\ud800"; }, writerEpoch: 1, baseProgressRevision: 0, available, progress: 1, next: { step: "continue" } };
+    const members = { executionId, activationId: "\ud800", writerEpoch: 1, baseProgressRevision: 0, available, progress: 1, next: { step: "continue" } };
+    const withGetter = () => Object.defineProperty({ ...members }, "activationId", { enumerable: true, get() { reads++; return "\ud800"; } });
+    // HOST-INPUT-01 round 2 (review 01 HI-R01-05): a Kernel entry copies its request before it resolves the
+    // Execution, so a getter would refuse both sides alike. The Kernel arms send the lone surrogate as plain
+    // data; the getter's own refusal is pinned below. The Runtime (outcome) arm reads only its caller first.
+    const request = surface === "outcome" ? withGetter() : members;
     const outsider = caller("hidden", "elsewhere");
-    const scopeRun = (id: string) => {
-      if (surface === "takeover") return kernel.requestTakeover(outsider, id, request);
-      if (surface === "recover") return kernel.recoverExecution(outsider, id, request);
-      if (surface === "protocol") return kernel.reportProtocolFailure(outsider, id, request);
-      const envelope = Object.defineProperties({}, Object.getOwnPropertyDescriptors(request));
+    const run = (id: string, given: typeof members) => {
+      if (surface === "takeover") return kernel.requestTakeover(outsider, id, given);
+      if (surface === "recover") return kernel.recoverExecution(outsider, id, given);
+      if (surface === "protocol") return kernel.reportProtocolFailure(outsider, id, given);
+      const envelope = Object.defineProperties({}, Object.getOwnPropertyDescriptors(given));
       Object.defineProperty(envelope, "executionId", { value: id });
       return kernel.submitOutcome(outsider, envelope as never, absent);
     };
+    const scopeRun = (id: string) => run(id, request);
     const before = view();
-    assert.deepEqual(refused(scopeRun(executionId)), refused(scopeRun("missing")));
+    const hidden = refused(scopeRun(executionId));
+    assert.deepEqual(hidden, { classification: "unknown_destination", reason: "no Execution with that identifier is visible to this caller", position: 0, executionId: null });
+    assert.deepEqual(refused(scopeRun("missing")), hidden);
     assert.equal(reads, 0); assert.deepEqual(view(), before);
+    if (surface !== "outcome") {
+      const holder = surface === "protocol" ? "report" : "request";
+      assert.deepEqual(refused(run(executionId, withGetter())), {
+        classification: "malformed_value",
+        reason: `host input ${holder}.activationId is an accessor; the Kernel accepts plain data only`,
+        position: 0,
+        executionId: null,
+      });
+      assert.equal(reads, 0); assert.deepEqual(view(), before);
+    }
     accepted(kernel.submitOutcome(who, outcomeFor(executionId, open), submissionFor(driver, open.activationId)));
   });
 }

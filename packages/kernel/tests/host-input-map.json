@@ -1,18 +1,22 @@
 {
   "version": 1,
   "packet": "HOST-INPUT-01",
-  "design": "docs/development/work/HOST-INPUT-01/design-01.md §4 and §8.9, as amended",
+  "design": "docs/development/work/HOST-INPUT-01/design-01.md §4 and §8.9, as amended; design-02.md §4 (round 2)",
   "base": "a710f9c7b8f61ed6b4af31a639f1cdadc0460f78",
   "scope": [
     "packages/kernel/tests",
     "tests",
     "packages/sdk/tests"
   ],
-  "check": "docs/development/work/HOST-INPUT-01/host-input-map.test.ts, run by the packet spec (design 01 §3): every path `git diff --name-status <base>` names in the scope is listed with its status and nothing else is; every added, removed or changed row ID of a manifest that existed at the base is listed under manifests, and nothing else is",
+  "check": "docs/development/work/HOST-INPUT-01/host-input-map.test.ts, run by the packet spec (design 01 §3): every path `git diff --name-status <base>` names in the scope is listed with its status and nothing else is; every added, removed or changed row ID of a manifest that existed at the base is listed under manifests, and nothing else is; every choice01 entry names at least one manifest row or test, each named row exists in its manifest and each named title occurs in its file",
   "grammar": {
     "refusal row": "the test keeps its schedule and now expects the entry copy's refusal in the entry's channel, with zero getter or trap calls and nothing recorded",
     "plain twin": "the original assertion, with the pollution installed immediately before entry and a plain-data input",
-    "serial twin": "the nested decision made first, then the outer call with plain data",
+    "serial twin": "reserved for a row that runs the nested call first and then the outer call, with plain data",
+    "follow-up probe": "after a refusal, `attempt=` and `next=` observe the unchanged fixture; no nested call runs",
+    "visibility": "an unchanged comparison whose two sides would now fail shape validation, restored so it compares visibility again",
+    "shape": "refused at entry by the copy",
+    "content": "a byte or identity issue answered at its existing place, after the copy",
     "read count": "the read counts of the scope scan, through the public mayReachScope",
     "anchor": "a source anchor of a static check or mutant renamed to the copied names",
     "oracle": "a decision class or control of the DEC-9 fault oracle",
@@ -23,9 +27,28 @@
     "fixture": "a packet-tools fixture",
     "probe": "a registry probe ported so its recorded observation holds with plain-data input",
     "tool test": "a packet-tools unit test pinning repository positions or lists, updated to where the same tests now sit",
-    "new": "a new test or file"
+    "new": "a new test or file",
+    "plain port": "a helper's install point moved off a getter to a plain point before or after the call; its oracle is unchanged",
+    "selection": "which scenarios a sweep or its child selects",
+    "inventory": "a static check's file inventory",
+    "pointer": "a register or triage pointer moved to the test or mutant ID it names now",
+    "target": "a registry suite target re-pointed or re-declared",
+    "census": "the adoption register's entries and preserved table, recomputed",
+    "limit": "a recorded limit of a registry origin",
+    "re-anchor": "a registry mutant's anchor moved to the current source text; the mutation is unchanged"
   },
   "files": {
+    "packages/kernel/tests/activation-identity.test.ts": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "identity classification follows scope and control power on takeover, recover and protocol: a request whose activationId getter returns a lone surrogate; the hidden and missing answers compared for equality",
+          "new": "a plain request carrying the lone surrogate; the hidden and missing answers asserted exactly (unknown_destination, position 0, null ID) and equal, so visibility is compared before identity content again; the getter's own refusal (`request.activationId` or `report.activationId is an accessor`, zero reads, unchanged view) asserted separately. The Runtime (outcome) arm keeps its getter and gains the exact answer",
+          "kind": "visibility + refusal row",
+          "ref": "design 02 §4 (review 01 HI-R01-05)"
+        }
+      ]
+    },
     "packages/kernel/tests/admission-ablation.test.ts": {
       "status": "M",
       "entries": [
@@ -70,9 +93,9 @@
       "entries": [
         {
           "old": "CS-NS runners: a reentrant namespace getter makes the nested control",
-          "new": "the getter is refused at entry (zero reads, nothing recorded), then `attempt=` and `next=` give the serial answer",
-          "kind": "refusal row + serial twin",
-          "ref": "design 01 §4 CS-NS"
+          "new": "the getter is refused at entry (zero reads, nothing recorded); `attempt=` and `next=` then observe the unchanged fixture. The nested control is never run, so nothing is replayed",
+          "kind": "refusal row + follow-up probe",
+          "ref": "design 01 §4 CS-NS; design 02 §4 (review 01 HI-R01-05)"
         },
         {
           "old": "key-point runners: a key getter or Proxy reenters at a key read",
@@ -324,9 +347,15 @@
       "entries": [
         {
           "old": "-",
-          "new": "70 expected observations (HI-3 shapes, the check counterexamples, the inherited-accounts rule), committed before their runners",
+          "new": "70 expected observations (HI-3 shapes, the check counterexamples, owner choice 01's caller and approver types as C07- rows), committed before their runners. The inherited-accounts rule is not here: it is admission-cases.json PG-SHAPE.accounts-inherited (see choice01)",
           "kind": "manifest",
           "ref": "design 01 §8"
+        },
+        {
+          "old": "-",
+          "new": "round 2 adds three R2- rows, committed before their runners: the input-call namespace case (R2-input-ns-number) and the uninitialized module-namespace twins (R2-rule-tdz, R2-inspect-tdz); 73 rows",
+          "kind": "manifest",
+          "ref": "design 02 §2, §4"
         }
       ]
     },
@@ -371,6 +400,12 @@
           "new": "the must-fail fixtures of the static rules (MF-1a to MF-8), shared by the guard and the ablation test",
           "kind": "new",
           "ref": "design 01 §8.4"
+        },
+        {
+          "old": "-",
+          "new": "MF-9, a local shadow of copyTargetEntry called first in inspect (R2 and R1), and MF-9a, its legal alias twin (no rule)",
+          "kind": "new",
+          "ref": "design 02 §5 (HI-R01-07)"
         }
       ]
     },
@@ -379,9 +414,9 @@
       "entries": [
         {
           "old": "-",
-          "new": "checkEntryCopies on the source and on each must-fail fixture; the brand mutant",
+          "new": "checkEntryCopies on the source and on each must-fail fixture, a fixture's full rule set compared; the brand mutant",
           "kind": "new",
-          "ref": "design 01 §8.4 (HI-5)"
+          "ref": "design 01 §8.4 (HI-5); design 02 §5"
         }
       ]
     },
@@ -404,6 +439,56 @@
           "new": "the runners of host-input-cases.json",
           "kind": "runner",
           "ref": "design 01 §8"
+        },
+        {
+          "old": "-",
+          "new": "the R2- runners and prefix; the dead-zone namespace comes from host-input-tdz.ts",
+          "kind": "runner",
+          "ref": "design 02 §2, §4"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-reads.json": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "25 expected descriptor and key-list query counts per marked object (one capture per rule member, one length per list, the request-depth chains at 0, 1 and 32), committed before their runner",
+          "kind": "manifest",
+          "ref": "design 02 §1, §2 (HI-R01-01, HI-R01-02)"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-reads.test.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "counts Object.getOwnPropertyDescriptor and Reflect.ownKeys on marked objects through wrappers installed before the Kernel loads, and checks every host-input-reads.json row, its answer and zero host calls",
+          "kind": "runner",
+          "ref": "design 02 §1"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-schema.test.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "per-entry tests generated from COPY_SCHEMAS, nested positions included: each forbidden shape at every position answers in the entry's channel with the copier's path and shape, no host, clock, Driver, port or adapter call and unchanged views; positional twins on fresh states; the schema bound to the copiers' member trees and to the entry table",
+          "kind": "shape",
+          "ref": "design 02 §3 (HI-R01-04)"
+        }
+      ]
+    },
+    "packages/kernel/tests/host-input-tdz.ts": {
+      "status": "A",
+      "entries": [
+        {
+          "old": "-",
+          "new": "a module namespace whose one export stays in its temporal dead zone: the module captures itself and throws before the declaration",
+          "kind": "helper",
+          "ref": "design 02 §2"
         }
       ]
     },
@@ -591,9 +676,9 @@
       "entries": [
         {
           "old": "-",
-          "new": "checkEntryCopies: rules R1 to R5 over the entry table",
+          "new": "checkEntryCopies: rules R1 to R5 over the entry table; a copier call counts only when its callee resolves, through an import alias, to that copier exported by src/host-input.ts",
           "kind": "new",
-          "ref": "design 01 §8.4 (HI-5)"
+          "ref": "design 01 §8.4 (HI-5); design 02 §5 (HI-R01-07)"
         }
       ]
     },
@@ -814,14 +899,14 @@
       "DE-CLAIM-K-PROXY-DESC": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
       "RV-REVOKE-K-PROXY-GET": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
       "DE-CLAIM-K-PROXY-GET": "changed: refusal row (a key getter or Proxy is refused at entry: unknown_effect for attemptEffect, malformed_value otherwise; nothing recorded) — design 01 §4",
-      "CS-NS-approve-withdraw": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
-      "CS-NS-withdraw-approve": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
-      "CS-NS-approve-deny": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
-      "CS-NS-withdraw-withdraw": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
-      "CS-NS-withdraw-attempt": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
-      "CS-NS-withdraw-cancel": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
-      "CS-NS-approve-attempt": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
-      "CS-NS-approve-cancel": "changed: refusal row, then the serial answer (`attempt=`, `next=`) — design 01 §4",
+      "CS-NS-approve-withdraw": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
+      "CS-NS-withdraw-approve": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
+      "CS-NS-approve-deny": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
+      "CS-NS-withdraw-withdraw": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
+      "CS-NS-withdraw-attempt": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
+      "CS-NS-withdraw-cancel": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
+      "CS-NS-approve-attempt": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
+      "CS-NS-approve-cancel": "changed: refusal row + follow-up probe (`attempt=` and `next=` observe the unchanged fixture after the refusal; no nested control runs) — design 01 §4; design 02 §4",
       "ABL-B15": "changed: retired as equivalent; caught by MF-1e — design 01 §4, §8.4",
       "ABL-B16": "changed: retired as equivalent; caught by MF-1b — design 01 §4, §8.4",
       "PG-SHAPE.accounts-inherited": "added: inherited, Proxy-prototype, hole and element shapes of a policy rule — design 01 §8.11",
@@ -840,12 +925,247 @@
       "report: refused by the entry copy, an inherited member": "added: the entry copy's refusal exit of its control — design 01 §8.8"
     }
   },
+  "choice01": [
+    {
+      "id": "CH01-namespace-create",
+      "change": "a non-string namespace on createExecution",
+      "base": "threw TypeError (identity parts must be text; received number) from packIdentity",
+      "now": "malformed_value at caller.namespace (`not a string`), position 0, null Execution ID; nothing recorded",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-ns-create-number"
+        }
+      ],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/host-input-schema.test.ts",
+          "title": "every schema position refuses each forbidden shape first, in its channel",
+          "cases": "entry 1 createExecution: caller.namespace: a number"
+        }
+      ],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-namespace-input",
+      "change": "a non-string namespace on submitInput",
+      "base": "threw TypeError (identity parts must be text; received number) from packIdentity",
+      "now": "malformed_value at caller.namespace (`not a string`), position 0, null Execution ID; nothing recorded",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "R2-input-ns-number"
+        }
+      ],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/host-input-schema.test.ts",
+          "title": "every schema position refuses each forbidden shape first, in its channel",
+          "cases": "entry 2 submitInput: caller.namespace: a number"
+        }
+      ],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-namespace-unused",
+      "change": "a missing, null or number namespace at an entry that does not record it (inspect)",
+      "base": "accepted: READY",
+      "now": "malformed_value at caller.namespace (`not a string`), position 0, null Execution ID; nothing recorded",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-ns-missing"
+        },
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-ns-number"
+        },
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-ns-null"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-namespace-recorded",
+      "change": "a non-string namespace at an entry that records its actor (withdrawal, consent, cancellation, history)",
+      "base": "recorded the value: withdrawEffect answered a withdrawal by 7; cancelExecution with namespace {} answered CANCELLED",
+      "now": "refused in the entry's channel before any record; no record can hold a non-string namespace",
+      "rows": [],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/host-input-schema.test.ts",
+          "title": "every schema position refuses each forbidden shape first, in its channel",
+          "cases": "entries 4, 8-10, 13 caller.namespace: a number; entry 21 approver.namespace: a number; entry 22 caller.namespace: a number"
+        }
+      ],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-primitive-caller",
+      "change": "a primitive caller",
+      "base": "threw TypeError (reading length of undefined)",
+      "now": "malformed_value at caller.namespace (`not a string`), position 0, null Execution ID; nothing recorded",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-primitive-caller"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-scopes-missing",
+      "change": "a caller without scopes",
+      "base": "inspect threw TypeError from #visible; visibleExecutions threw TypeError (reading length of undefined)",
+      "now": "malformed_value at caller.scopes (`not a list of strings`); visibleExecutions throws its TypeError with that reason",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-scopes-missing"
+        },
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-visible-no-scopes"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-scopes-string",
+      "change": "a string scopes (\"admin\")",
+      "base": "accepted: the scan matched the character a, so an Execution in scope \"a\" was reached",
+      "now": "malformed_value at caller.scopes (`not a list of strings`)",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-scopes-string"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-scopes-element",
+      "change": "a non-string scopes element",
+      "base": "accepted: READY (another element matched)",
+      "now": "malformed_value at caller.scopes (`not a list of strings`)",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-scopes-element"
+        }
+      ],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/host-input-schema.test.ts",
+          "title": "every schema position refuses each forbidden shape first, in its channel",
+          "cases": "every entry with a caller: caller.scopes: a non-string element"
+        }
+      ],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-power-unused",
+      "change": "an ill-typed power list at an entry that does not use it",
+      "base": "accepted: READY (inspect never read controlScopes)",
+      "now": "malformed_value at caller.controlScopes (`not a list of strings`)",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-unused-power"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-power-own-undefined",
+      "change": "an own undefined optional power list",
+      "base": "accepted: READY",
+      "now": "malformed_value at caller.cancelScopes (`not a list of strings`): present means own or inherited",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-own-undefined-power"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-approve-scopes",
+      "change": "a non-string approveScopes element on decideConsent",
+      "base": "not_authorized",
+      "now": "malformed_value at approver.approveScopes (`not a list of strings`)",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-approve-scopes-element"
+        }
+      ],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/host-input-schema.test.ts",
+          "title": "every schema position refuses each forbidden shape first, in its channel",
+          "cases": "entry 21 decideConsent: approver.approveScopes: a non-string element"
+        }
+      ],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-approve-scopes-on-caller",
+      "change": "approveScopes on a caller (withdrawEffect)",
+      "base": "wd@4: not a caller member, not read",
+      "now": "unchanged: wd@4",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-approve-scopes-on-caller"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "CH01-plain-odd",
+      "change": "a well-typed caller with a lone-surrogate namespace, duplicate scopes and empty power lists",
+      "base": "accepted: READY",
+      "now": "unchanged: only types are checked",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/host-input-cases.json",
+          "id": "C07-plain-odd"
+        }
+      ],
+      "tests": [],
+      "ref": "owner choice 01; design 01 §8.3"
+    },
+    {
+      "id": "K22B-accounts-inherited",
+      "change": "a policy rule whose accounts is inherited (the K2.2b defect)",
+      "base": "installed an unconstrained allow at version 1",
+      "now": "refused unsupported_form @accounts; version stays 0",
+      "rows": [
+        {
+          "manifest": "packages/kernel/tests/admission-cases.json",
+          "id": "PG-SHAPE.accounts-inherited"
+        }
+      ],
+      "tests": [],
+      "ref": "design 01 §8.11; HI01-CHK-03"
+    }
+  ],
   "outside": [
     {
       "path": "docs/development/work/K2.2/review-b-02/controls.mjs:125-146",
       "old": "power getters (namespace, cancelScopes, approveScopes) make a nested withdraw, attempt, cancel, revoke or approve",
-      "new": "each schedule is refused at entry with zero nested calls and nothing recorded (run at this candidate: all 12 answer malformed_value, inner 0; manifest rows 232, mismatched 0); the serial answers are the CS-NS rows",
-      "ref": "design 01 §4 CS-NS, §8.9"
+      "new": "each schedule is refused at entry with zero nested calls and nothing recorded (run at this candidate: all 12 answer malformed_value, inner 0; manifest rows 232, mismatched 0); the CS-NS rows record each refusal with a follow-up probe of the unchanged fixture, not a replay",
+      "ref": "design 01 §4 CS-NS, §8.9; design 02 §4"
     },
     {
       "path": "docs/development/work/K2.2/review-b-01/controls.mjs:31-50",

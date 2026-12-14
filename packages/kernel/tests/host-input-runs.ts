@@ -698,6 +698,38 @@ RUNS["C07-approve-scopes-on-caller"] = () => {
   return measured(t, counter(), withoutBy(withdrawCall(t, { ...AUTHOR_MEMBERS(), approveScopes: 7 })));
 };
 
+// -- Round 2 (design 02 §2 and §4; review 01 HI-R01-03 and HI-R01-05) ----------------------------------------
+
+RUNS["R2-input-ns-number"] = () => {
+  const t = F0();
+  const request = { destination: t.executionId, requestKey: "x", kind: "application.note", payload: bytes({ probe: "x" }) };
+  return measured(t, counter(), () => ({ ans: resultText(t, t.env.kernel.submitInput(asCaller({ ...AUTHOR_MEMBERS(), namespace: 8 }), request), () => "accepted") }));
+};
+
+/** The module namespace object whose `namespace` export is in its temporal dead zone (`host-input-tdz.ts`). */
+const TDZ_NAMESPACE: object = await import("./host-input-tdz.ts").then(
+  () => assert.fail("host-input-tdz.ts stops during evaluation"),
+  (error: { readonly held: object }) => error.held,
+);
+
+RUNS["R2-rule-tdz"] = () => {
+  const t = F0();
+  const count = counter();
+  const change = t.env.facade.addPolicyRule(TDZ_NAMESPACE as Record<string, unknown>);
+  return change.accepted ? "ans=accepted" : `ans=refused ${change.code} @${change.path} ver=${t.env.facade.inspectPolicy("tenant-a").version}; reads=${count.reads}`;
+};
+
+RUNS["R2-inspect-tdz"] = () => {
+  const t = F0();
+  let ans: string;
+  try {
+    ans = inspectCall(t, TDZ_NAMESPACE)().ans;
+  } catch (error) {
+    ans = thrown(error);
+  }
+  return `ans=${ans}; next=${probe(t.fx ?? probeHolder(t))}`;
+};
+
 /** A call measured without its `by` field, for rows that record none. */
 const withoutBy = (call: () => { readonly ans: string; readonly by?: string }) => () => ({ ans: call().ans });
 
@@ -705,4 +737,4 @@ const withoutBy = (call: () => { readonly ans: string; readonly by?: string }) =
 export const HOST_INPUT_RUNS: Readonly<Record<string, () => string>> = Object.freeze(RUNS);
 
 /** The prefixes of the rows: every row belongs to exactly one. */
-export const HOST_INPUT_PREFIXES = ["HI3-", "C01-", "C02-", "C03-", "TK-", "OUT-", "ATTR-", "C07-"] as const;
+export const HOST_INPUT_PREFIXES = ["HI3-", "C01-", "C02-", "C03-", "TK-", "OUT-", "ATTR-", "C07-", "R2-"] as const;

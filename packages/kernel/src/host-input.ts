@@ -812,6 +812,124 @@ export const copyRuleEntry = (rule: unknown): RuleCopyRefusal | { readonly ok: t
   }
 };
 
+// -- The copy schema (design 02 §3) -------------------------------------------------------------------------
+
+/** What a copier reads at a member of a caller or approver. */
+export interface ActorMemberSchema {
+  readonly name: string;
+  readonly kind: "text" | "list" | "optional list";
+}
+
+/**
+ * What a copier reads at a member of a request, key, report or options holder: a scalar, a byte root, or a
+ * nested record whose gate is a non-null object (`object`, arrays included) or a non-null non-array object
+ * (`plain object`); a value the gate rejects copies as `null`.
+ */
+export type RecordMemberSchema =
+  | { readonly name: string; readonly kind: "scalar" | "bytes" }
+  | { readonly name: string; readonly kind: "record"; readonly gate: "object" | "plain object"; readonly members: readonly RecordMemberSchema[] };
+
+/** What a policy-rule snapshot reads at a member. */
+export interface RuleMemberSchema {
+  readonly name: string;
+  readonly kind: "scalar" | "list";
+}
+
+/**
+ * One copier parameter, in argument order, under the key its copy is returned at. A holder's gate is
+ * `holder` (an object or a function, whose members are read) or `object` (a non-null object, arrays
+ * included; a function owns no member). A `scalar` parameter is copied as a marker and never refused.
+ */
+export type ParameterSchema =
+  | { readonly name: string; readonly kind: "actor"; readonly members: readonly ActorMemberSchema[] }
+  | { readonly name: string; readonly kind: "target" }
+  | { readonly name: string; readonly kind: "record"; readonly gate: "holder" | "object"; readonly members: readonly RecordMemberSchema[] }
+  | { readonly name: string; readonly kind: "rule"; readonly members: readonly RuleMemberSchema[] }
+  | { readonly name: string; readonly kind: "scalar" };
+
+const freezeList = <T>(items: T[]): readonly T[] => PrimordialObjectFreeze(items);
+/** `head` with `tail` appended, through `appendOwn`. */
+const appended = <T>(head: T[], tail: readonly T[]): T[] => {
+  for (let index = 0; index < tail.length; index += 1) appendOwn(head, readAt(tail, index) as T);
+  return head;
+};
+const actorMember = (name: string, kind: ActorMemberSchema["kind"]): ActorMemberSchema => PrimordialObjectFreeze({ name, kind });
+const field = (name: string, kind: "scalar" | "bytes"): RecordMemberSchema => PrimordialObjectFreeze({ name, kind });
+const nested = (name: string, gate: "object" | "plain object", members: RecordMemberSchema[]): RecordMemberSchema =>
+  PrimordialObjectFreeze({ name, kind: "record" as const, gate, members: freezeList(members) });
+const callerMembers = (): ActorMemberSchema[] => [actorMember("namespace", "text"), actorMember("scopes", "list"), actorMember("controlScopes", "optional list"), actorMember("cancelScopes", "optional list")];
+const CALLER_MEMBERS = freezeList(callerMembers());
+const APPROVER_MEMBERS = freezeList(appended(callerMembers(), [actorMember("approveScopes", "optional list")]));
+const contentMembers = (): RecordMemberSchema[] => [field("kind", "scalar"), field("payload", "bytes"), field("subscriptionClass", "scalar")];
+const actorParameter = (name: "caller" | "approver"): ParameterSchema =>
+  PrimordialObjectFreeze({ name, kind: "actor" as const, members: name === "caller" ? CALLER_MEMBERS : APPROVER_MEMBERS });
+const targetParameter: ParameterSchema = PrimordialObjectFreeze({ name: "executionId", kind: "target" as const });
+const recordParameter = (name: string, gate: "holder" | "object", members: RecordMemberSchema[]): ParameterSchema =>
+  PrimordialObjectFreeze({ name, kind: "record" as const, gate, members: freezeList(members) });
+const ruleMemberSchema = (name: string, kind: RuleMemberSchema["kind"]): RuleMemberSchema => PrimordialObjectFreeze({ name, kind });
+const scalarParameter = (name: string): ParameterSchema => PrimordialObjectFreeze({ name, kind: "scalar" as const });
+const attemptMembers = (): RecordMemberSchema[] => [field("activationId", "scalar"), field("writerEpoch", "scalar")];
+const keyMembers = (): RecordMemberSchema[] => [field("executionId", "scalar"), field("effectId", "scalar")];
+
+/**
+ * Each copier's parameters and what it reads at every position, nested ones included (design 02 §3). The
+ * copiers above are written out by hand; `host-input-schema.test.ts` binds this table to them both ways: the
+ * copy of a full plain input has exactly this member tree, and every declared position is refused at its
+ * path. A member added to a copier fails the first check until it is declared here, and the test then
+ * generates its cases.
+ */
+export const COPY_SCHEMAS: Readonly<Record<string, readonly ParameterSchema[]>> = PrimordialObjectFreeze({
+  copyCallerEntry: freezeList([actorParameter("caller")]),
+  copyTargetEntry: freezeList([actorParameter("caller"), targetParameter]),
+  copyCreateEntry: freezeList([
+    actorParameter("caller"),
+    recordParameter("request", "holder", [
+      field("creationKey", "scalar"),
+      field("scope", "scalar"),
+      field("definitionRevision", "scalar"),
+      field("runtimeContractRevision", "scalar"),
+      field("progressCodec", "scalar"),
+      field("authorityContext", "bytes"),
+      nested("initialInput", "object", contentMembers()),
+      field("executionDeadline", "scalar"),
+    ]),
+  ]),
+  copyInputEntry: freezeList([actorParameter("caller"), recordParameter("request", "holder", appended([field("destination", "scalar"), field("requestKey", "scalar")], contentMembers()))]),
+  copyDispatchEntry: freezeList([actorParameter("caller"), targetParameter, recordParameter("options", "object", [field("bound", "scalar")])]),
+  copyTakeoverEntry: freezeList([actorParameter("caller"), targetParameter, recordParameter("request", "holder", attemptMembers())]),
+  copyFailureEntry: freezeList([actorParameter("caller"), targetParameter, recordParameter("report", "holder", appended(attemptMembers(), [field("diagnostic", "scalar")]))]),
+  copyRecoveryEntry: freezeList([
+    actorParameter("caller"),
+    targetParameter,
+    recordParameter("request", "holder", [
+      field("activationId", "scalar"),
+      nested("available", "plain object", [field("definitionRevisions", "bytes"), field("runtimeContractRevisions", "bytes"), field("progressCodecs", "bytes")]),
+    ]),
+  ]),
+  copyTimerEntry: freezeList([recordParameter("key", "holder", [field("executionId", "scalar"), field("kind", "scalar"), field("generation", "scalar")])]),
+  copyAttemptEntry: freezeList([recordParameter("key", "holder", keyMembers())]),
+  copyWithdrawEntry: freezeList([actorParameter("caller"), recordParameter("key", "holder", keyMembers())]),
+  copyConsentEntry: freezeList([actorParameter("approver"), recordParameter("request", "holder", appended(keyMembers(), [field("contract", "scalar"), field("decision", "scalar")]))]),
+  copyRuleEntry: freezeList([
+    PrimordialObjectFreeze({
+      name: "rule",
+      kind: "rule" as const,
+      members: freezeList([
+        ruleMemberSchema("ruleId", "scalar"),
+        ruleMemberSchema("contract", "scalar"),
+        ruleMemberSchema("scope", "scalar"),
+        ruleMemberSchema("kind", "scalar"),
+        ruleMemberSchema("operation", "scalar"),
+        ruleMemberSchema("accounts", "list"),
+        ruleMemberSchema("revisions", "list"),
+        ruleMemberSchema("consent", "scalar"),
+      ]),
+    }),
+  ]),
+  copyRuleKeyEntry: freezeList([scalarParameter("scope"), scalarParameter("ruleId")]),
+  copyPolicyScopeEntry: freezeList([scalarParameter("scope")]),
+});
+
 // -- Reach ----------------------------------------------------------------------------------------------------
 
 /** Whether a copied caller's `scopes` reach `scope`: the shared full scan (K11-R1-ID-01). */

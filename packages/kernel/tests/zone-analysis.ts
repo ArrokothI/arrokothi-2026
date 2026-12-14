@@ -2523,10 +2523,11 @@ export function checkEntryCopies(zone: Zone): EntryReport[] {
     else if (row.refusal !== "none" && !isRefusalStatement(body.statements[1], declaration.name.text)) report("R2", `${row.name}: the second statement is not the refusal return`);
     // R1: one reference per host parameter, as its copier argument. R1 judges against the copier call
     // wherever it sits, so a misplaced copy is R2's report alone.
+    const copier = row.copier;
     let located: ts.CallExpression | undefined = copyCall;
     const locate = (node: ts.Node): void => {
       if (located !== undefined) return;
-      if (callsCopier(zone, node, row.copier)) located = node;
+      if (callsCopier(zone, node, copier)) located = node;
       else ts.forEachChild(node, locate);
     };
     locate(body);
