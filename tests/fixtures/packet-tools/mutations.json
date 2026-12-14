@@ -19423,6 +19423,892 @@
         "decision": "docs/development/work/BINDING-01/hold-release-01.md",
         "reason": "Its run set matches released claims: the schema test builds Proxies and re-prototyped holders as host input. So its register entry is unread (TOOLS-02 owner choice 02; design 03 section 1). The wrong-channel mutants are killed by the schema-generated entry tests (owner choice 05 decision 2); they earn no conformance or correction credit."
       }
+    },
+    {
+      "id": "host-input.claim-controls",
+      "source": "HOST-INPUT-01 design 03 section 2; review 02 HI-R02-02, HI-R02-03 and HI-R02-05; owner choice 06 decisions 2 and 3",
+      "assertion": "host-input.claim-controls.killed",
+      "files": [
+        "packages/kernel/tests/host-input-schema.test.ts"
+      ],
+      "timeout_seconds": 300,
+      "output_limit_bytes": 1048576,
+      "mutants": [
+        {
+          "name": "HI-SE-01 Driver safety check",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "a refused takeover copy calls the Driver's isSafeToReplace with the open Activation; the maintained schema test fails (review 02 mode driver; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/coordinator.ts",
+          "before": "  requestTakeover(caller: AuthenticatedCaller, executionId: string, request: TakeoverRequest): Result<TakeoverAccepted, RefusalRecord> {\n    const copied = copyTakeoverEntry(caller, executionId, request);\n    if (!copied.ok) return err(this.#refusal(\"malformed_value\", copied.reason, null));",
+          "after": "  requestTakeover(caller: AuthenticatedCaller, executionId: string, request: TakeoverRequest): Result<TakeoverAccepted, RefusalRecord> {\n    const copied = copyTakeoverEntry(caller, executionId, request);\n    if (!copied.ok) return (this.#driver.isSafeToReplace?.(this.#state.find(this.#state.executionIds()[0]!)!.activation!.activation), err(this.#refusal(\"malformed_value\", copied.reason, null)));",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 8 requestTakeover: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-7e8af940fb411b252105a236ebc92e52907074aa834bbb7d9ca752b742e67568"
+        },
+        {
+          "name": "HI-SE-02 Driver cancellation request",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "a refused cancellation copy calls the Driver's requestCancellation; the maintained schema test fails (round 3; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/coordinator.ts",
+          "before": "  cancelExecution(caller: AuthenticatedCaller, executionId: string): Result<CancellationDecision, RefusalRecord> {\n    const copied = copyTargetEntry(caller, executionId);\n    if (!copied.ok) return err(this.#refusal(\"malformed_value\", copied.reason, null));",
+          "after": "  cancelExecution(caller: AuthenticatedCaller, executionId: string): Result<CancellationDecision, RefusalRecord> {\n    const copied = copyTargetEntry(caller, executionId);\n    if (!copied.ok) return (this.#driver.requestCancellation?.({ executionId: \"probe\", cause: \"explicit\", attempt: null }), err(this.#refusal(\"malformed_value\", copied.reason, null)));",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 13 cancelExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-a279138716669f3702faa51c2075fee7ecd43047200701aae0909de05c92414d"
+        },
+        {
+          "name": "HI-SE-03 envelope executionId",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "a refused caller copy observes the Outcome envelope's executionId; the maintained schema test fails (review 02 mode executionId; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/coordinator.ts",
+          "before": "    // own capture rules.\n    const copied = copyCallerEntry(caller);\n    if (!copied.ok) return err(this.#refusal(\"malformed_value\", copied.reason, null));",
+          "after": "    // own capture rules.\n    const copied = copyCallerEntry(caller);\n    if (!copied.ok) return (observeOwn(envelope, \"executionId\"), err(this.#refusal(\"malformed_value\", copied.reason, null)));",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 7 submitOutcome: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-37606cffdba76565c216e675d723664592851aabccb665a42153fae64cc0e2fd"
+        },
+        {
+          "name": "HI-SE-04 envelope emissions",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "a refused caller copy observes the Outcome envelope's optional emissions; the maintained schema test fails (review 02 mode emissions; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/coordinator.ts",
+          "before": "    // own capture rules.\n    const copied = copyCallerEntry(caller);\n    if (!copied.ok) return err(this.#refusal(\"malformed_value\", copied.reason, null));",
+          "after": "    // own capture rules.\n    const copied = copyCallerEntry(caller);\n    if (!copied.ok) return (observeOwn(envelope, \"emissions\"), err(this.#refusal(\"malformed_value\", copied.reason, null)));",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 7 submitOutcome: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-8c4a03cadfaf58aeaacec64d5f9efd4ff8a8c62a909777c36d1ba662705b5478"
+        },
+        {
+          "name": "HI-SE-05 dispatch claim",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "a refused attempt key claims dispatch, which supersedes the owner and moves the epoch; the maintained schema test fails (review 02 mode owner; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/effect-mode.ts",
+          "before": "      if (!copied.ok) return UNKNOWN_EFFECT_ANSWER;",
+          "after": "      if (!copied.ok) return (access.claim(coordinator), UNKNOWN_EFFECT_ANSWER);",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 16 attemptEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-e50dd6bd5499de8460e493e5366ab6640de469ce3479d84479cf4c377fb2971d"
+        },
+        {
+          "name": "HI-SE-06 accounts kind",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "the schema declares the rule list accounts a scalar, so its list cases are no longer generated; the maintained schema test fails (review 02 mode accounts; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "ruleMemberSchema(\"accounts\", \"list\")",
+          "after": "ruleMemberSchema(\"accounts\", \"scalar\")",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "copy schemas: each copier's copy of the full plain input has exactly the schema's member tree and kinds"
+              ]
+            }
+          ],
+          "id": "mutation-ea7df532e9a974caeeb6b238a85e7e998cdcaf02f4174af6f929cba61bf27f52"
+        },
+        {
+          "name": "HI-SE-07 revisions kind",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "the schema declares the rule list revisions a scalar, so its list cases are no longer generated; the maintained schema test fails (review 02 mode revisions; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "ruleMemberSchema(\"revisions\", \"list\")",
+          "after": "ruleMemberSchema(\"revisions\", \"scalar\")",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "copy schemas: each copier's copy of the full plain input has exactly the schema's member tree and kinds"
+              ]
+            }
+          ],
+          "id": "mutation-c5eb2414cbd897d0bb743fdc5765b099dabb595a0482cac10db040d812c5f5f0"
+        },
+        {
+          "name": "HI-SE-08 recorded change",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "a refused creation copy creates another Execution; the maintained schema test fails (round 3; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/coordinator.ts",
+          "before": "  createExecution(caller: AuthenticatedCaller, request: CreateExecutionRequest): Result<CreationAccepted, RefusalRecord> {\n    const copied = copyCreateEntry(caller, request);\n    if (!copied.ok) return err(this.#refusal(\"malformed_value\", copied.reason, null));",
+          "after": "  createExecution(caller: AuthenticatedCaller, request: CreateExecutionRequest): Result<CreationAccepted, RefusalRecord> {\n    const copied = copyCreateEntry(caller, request);\n    if (!copied.ok) return (this.createExecution({ namespace: \"probe\", scopes: [\"tenant-a\"] }, { creationKey: \"probe\", scope: \"tenant-a\", definitionRevision: \"weekly-report@3\", runtimeContractRevision: \"runtime-contract@1\", progressCodec: \"inline-json@1\", authorityContext: new TextEncoder().encode(\"{}\"), initialInput: { kind: \"application.request\", payload: new TextEncoder().encode(\"{}\") } }), err(this.#refusal(\"malformed_value\", copied.reason, null)));",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 1 createExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-4160c5ced591fd191a8fab140d4a8bf98584f3be23c14d336c7e1a415911e85e"
+        },
+        {
+          "name": "HI-SE-09 all-own rule refused",
+          "operator": "side-effect-or-kind-insertion",
+          "obligation": "a rule that owns every member over a Proxy prototype is refused, as if a lookup had reached the prototype; the maintained schema test fails (round 3; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "const capturedMember = (state: Reading, holder: object, captured: OwnCapture, name: string): void => {\n  state.present = false;",
+          "after": "const capturedMember = (state: Reading, holder: object, captured: OwnCapture, name: string): void => {\n  if (isProxyValue(PrimordialGetPrototypeOf(holder))) return fault(state, \"rule\", \"has a Proxy prototype\");\n  state.present = false;",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 18 addPolicyRule: the plain input and its positional twins are not copy refusals"
+              ]
+            }
+          ],
+          "id": "mutation-e93ac1e40ed969a34d5ea294b8ed6fd540b9ca76bfa453c5ffdbd1e6c4bab756"
+        },
+        {
+          "name": "HI-SH-01 Proxy holder read as absent",
+          "operator": "refusal-removal",
+          "obligation": "a Proxy where a holder is declared is not refused; its members read as absent; the generated refusal cases fail (round 3 claim table; owner choice 06 decision 2)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  if (isProxyValue(value)) {\n    fault(state, path, \"a Proxy\");\n    return null;\n  }\n  return value;",
+          "after": "  if (isProxyValue(value)) {\n    return null;\n  }\n  return value;",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 1 createExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 10 reportProtocolFailure: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 12 fireTimer: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 13 cancelExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 14 inspectEffects: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 16 attemptEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 2 submitInput: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 21 decideConsent: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 22 withdrawEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 3 dispatch: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 4 redeliver: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 5 inspect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 6 visibleExecutions: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 7 submitOutcome: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 8 requestTakeover: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-838694c7869e5a6cbe01ef573de0c0011c5bf4da9301292e66cc2068921a113f"
+        },
+        {
+          "name": "HI-SH-02 accessor read as data",
+          "operator": "refusal-removal",
+          "obligation": "an own accessor member is copied as data, without running it, instead of refused; the generated refusal cases fail (round 3 claim table; owner choice 06 decision 2)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "      else if (!isDataDescriptor(descriptor)) fault(state, path, \"an accessor\");\n      else {",
+          "after": "      else {",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 1 createExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 10 reportProtocolFailure: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 12 fireTimer: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 13 cancelExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 14 inspectEffects: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 16 attemptEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 2 submitInput: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 21 decideConsent: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 22 withdrawEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 3 dispatch: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 4 redeliver: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 5 inspect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 6 visibleExecutions: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 7 submitOutcome: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 8 requestTakeover: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-aacd7196db16abfef7934d7657e3d18426979d6436fc33e434949f57c42a3c67"
+        },
+        {
+          "name": "HI-SH-03 inherited member read",
+          "operator": "refusal-removal",
+          "obligation": "a declared member carried only by inheritance is not refused as inherited; the generated refusal cases fail (round 3 claim table; owner choice 06 decision 2)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "      if (!isOwn) fault(state, path, \"inherited\");\n      else if",
+          "after": "      if (false) fault(state, path, \"inherited\");\n      else if",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 1 createExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 10 reportProtocolFailure: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 12 fireTimer: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 13 cancelExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 14 inspectEffects: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 16 attemptEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 18 addPolicyRule: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 2 submitInput: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 21 decideConsent: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 22 withdrawEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 3 dispatch: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 4 redeliver: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 5 inspect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 6 visibleExecutions: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 7 submitOutcome: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 8 requestTakeover: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-fce1959c0bdc58f94829bbbc5b0a39181181ea0cd9fe6a6ebe493cff3786dd98"
+        },
+        {
+          "name": "HI-SH-04 Proxy prototype read as absent",
+          "operator": "refusal-removal",
+          "obligation": "a Proxy prototype that a member lookup reaches reads as absent instead of refused; the generated refusal cases fail (round 3 claim table; owner choice 06 decision 2)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "    if (isProxyValue(next)) {\n      fault(state, holderPath, \"has a Proxy prototype\");\n      return;\n    }",
+          "after": "    if (isProxyValue(next)) return;",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 1 createExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 10 reportProtocolFailure: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 12 fireTimer: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 13 cancelExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 14 inspectEffects: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 16 attemptEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 2 submitInput: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 21 decideConsent: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 22 withdrawEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 3 dispatch: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 4 redeliver: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 5 inspect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 6 visibleExecutions: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 7 submitOutcome: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 8 requestTakeover: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-aeb122bf1e4b3a9d22a67454d442344531fbdba6f3d4f772fbfbad874313b4dd"
+        },
+        {
+          "name": "HI-SH-05 list hole skipped",
+          "operator": "refusal-removal",
+          "obligation": "a hole in a caller or approver list is skipped instead of refused; the generated refusal cases fail (round 3 claim table; owner choice 06 decision 2)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "    if (descriptor === undefined) {\n      fault(state, `${path}[${index}]`, \"a list with a hole\");\n      return null;\n    }",
+          "after": "    if (descriptor === undefined) continue;",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 1 createExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 10 reportProtocolFailure: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 13 cancelExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 14 inspectEffects: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 2 submitInput: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 21 decideConsent: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 22 withdrawEffect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 3 dispatch: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 4 redeliver: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 5 inspect: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 6 visibleExecutions: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 7 submitOutcome: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 8 requestTakeover: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-e9a374b3306e39806a37725a0df2c3ed2c2e167d5ff2c31cdb54fe9201d3eab0"
+        },
+        {
+          "name": "HI-SH-07 scalar Proxy refused",
+          "operator": "refusal-removal",
+          "obligation": "a Proxy at a scalar position is refused instead of becoming a marker; the generated refusal cases fail (round 3 claim table; owner choice 06 decision 2)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "const scalarMember = (state: Reading, holder: object | null, key: string, holderPath: string): unknown => {\n  lookup(state, holder, key, holderPath);",
+          "after": "const scalarMember = (state: Reading, holder: object | null, key: string, holderPath: string): unknown => {\n  lookup(state, holder, key, holderPath);\n  if (state.shape === null && isProxyValue(state.value)) fault(state, `${holderPath}.${key}`, \"a Proxy\");",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 1 createExecution: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 10 reportProtocolFailure: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 12 fireTimer: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 16 attemptEffect: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 2 submitInput: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 21 decideConsent: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 22 withdrawEffect: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 3 dispatch: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 8 requestTakeover: the plain input and its positional twins are not copy refusals"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: the plain input and its positional twins are not copy refusals"
+              ]
+            }
+          ],
+          "id": "mutation-86e2ef4217c6c420b205dae799709825dd4fe0c43e586709ed0fe3c12c4b9e5b"
+        },
+        {
+          "name": "HI-SH-06 rule Proxy prototype read as absent",
+          "operator": "refusal-removal",
+          "obligation": "a Proxy prototype that a rule member lookup reaches reads as absent instead of refused; the generated refusal cases fail (round 3 claim table; owner choice 06 decision 2)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "  if (isProxyValue(next)) {\n    fault(state, \"rule\", \"has a Proxy prototype\");\n    return;\n  }",
+          "after": "  if (isProxyValue(next)) return;",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 18 addPolicyRule: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-5b1bd82d27e4347917d66e5cef1d95c2738550f95a301af2c7b2bfcaa81905c1"
+        },
+        {
+          "name": "HI-DR-01 schema omits a nested member",
+          "operator": "schema-drift",
+          "obligation": "the schema omits request.available.progressCodecs, which the recovery copier copies (review 02 facts edit); the schema binding fails (review 02 HI-R02-03; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "field(\"runtimeContractRevisions\", \"bytes\"), field(\"progressCodecs\", \"bytes\")]",
+          "after": "field(\"runtimeContractRevisions\", \"bytes\")]",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "copy schemas: each copier's copy of the full plain input has exactly the schema's member tree and kinds"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: the plain input and its positional twins are not copy refusals"
+              ]
+            }
+          ],
+          "id": "mutation-8e4d18bbd27dffbeb743d9ac9ff137dcaf746528e9f310fb8a27b855f66d412b"
+        },
+        {
+          "name": "HI-DR-02 copier copies an undeclared nested member",
+          "operator": "schema-drift",
+          "obligation": "the recovery copier copies request.available.extraNested, which the schema does not declare (review 02 facts edit); the schema binding fails (review 02 HI-R02-03; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "available = PrimordialObjectFreeze({ definitionRevisions, runtimeContractRevisions, progressCodecs }) as CopiedAvailability;",
+          "after": "available = PrimordialObjectFreeze({ definitionRevisions, runtimeContractRevisions, progressCodecs, extraNested: scalarMember(state, availableHolder, \"extraNested\", \"request.available\") }) as CopiedAvailability;",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "copy schemas: each copier's copy of the full plain input has exactly the schema's member tree and kinds"
+              ]
+            }
+          ],
+          "id": "mutation-4f8b83af0e368f00a872c5e81ec90d9f1f2ab6cbca766ca257f00a6eca6fc187"
+        },
+        {
+          "name": "HI-DR-03 schema declares an uncopied nested member",
+          "operator": "schema-drift",
+          "obligation": "the schema declares request.available.extraNested, which the recovery copier does not copy (review 02 facts edit); the schema binding fails (review 02 HI-R02-03; owner choice 06 decision 3)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "field(\"runtimeContractRevisions\", \"bytes\"), field(\"progressCodecs\", \"bytes\")]",
+          "after": "field(\"runtimeContractRevisions\", \"bytes\"), field(\"progressCodecs\", \"bytes\"), field(\"extraNested\", \"scalar\")]",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "copy schemas: each copier's copy of the full plain input has exactly the schema's member tree and kinds"
+              ]
+            },
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "entry 9 recoverExecution: every schema position refuses each forbidden shape first, in its channel"
+              ]
+            }
+          ],
+          "id": "mutation-289f7a9fcb2ce13c36243c6453a90666762e32409b7a9ac8012851bd0e899a6a"
+        }
+      ],
+      "category": "host-input-claim-controls",
+      "input": {
+        "controls": [
+          "HI-SE-01 Driver safety check",
+          "HI-SE-02 Driver cancellation request",
+          "HI-SE-03 envelope executionId",
+          "HI-SE-04 envelope emissions",
+          "HI-SE-05 dispatch claim",
+          "HI-SE-06 accounts kind",
+          "HI-SE-07 revisions kind",
+          "HI-SE-08 recorded change",
+          "HI-SE-09 all-own rule refused",
+          "HI-SH-01 Proxy holder read as absent",
+          "HI-SH-02 accessor read as data",
+          "HI-SH-03 inherited member read",
+          "HI-SH-04 Proxy prototype read as absent",
+          "HI-SH-05 list hole skipped",
+          "HI-SH-07 scalar Proxy refused",
+          "HI-SH-06 rule Proxy prototype read as absent",
+          "HI-DR-01 schema omits a nested member",
+          "HI-DR-02 copier copies an undeclared nested member",
+          "HI-DR-03 schema declares an uncopied nested member"
+        ],
+        "required_result": "Each mutant makes one claim of design 03's table false without changing any refusal answer's channel; exactly the schema tests listed for it fail."
+      },
+      "targets": {
+        "flags": [
+          "--test",
+          "--experimental-strip-types",
+          "--no-warnings"
+        ],
+        "files": [
+          "packages/kernel/tests/host-input-schema.test.ts"
+        ]
+      },
+      "claim": {
+        "kind": "mechanism_witness",
+        "owner": "HOST-INPUT-01",
+        "decision": "docs/development/work/BINDING-01/hold-release-01.md",
+        "reason": "Its run set matches released claims: the schema test builds Proxies and re-prototyped holders as host input. So its register entry is unread (TOOLS-02 owner choice 02 and TOOLS-02 design 03 section 1). The controls are killed by the schema-generated tests (owner choice 06 decision 2); they earn no conformance or correction credit."
+      }
     }
   ],
   "source_trees": [
