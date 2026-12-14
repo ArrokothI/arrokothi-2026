@@ -400,7 +400,10 @@ for (const row of SHAPED) {
       hostCalls = 0;
       // The copier's own refusal: its path and shape (the timer and attempt answers carry neither).
       if (!("code" in item.expected) || item.expected.copy) {
-        const own = copierOf(row)(...copied);
+        // An accepted copy is compared as `{ ok: true }`: it holds markers and byte copies, which are not plain
+        // data, and the registry credits only an assertion over plain operands.
+        const result = copierOf(row)(...copied) as { readonly ok: boolean };
+        const own = result.ok ? { ok: true } : result;
         if ("shape" in item.expected) assert.deepEqual(own, { ok: false, path: item.expected.path, shape: item.expected.shape, reason: reasonOf(item.expected.path, item.expected.shape) }, label);
         else assert.deepEqual(own, { ok: false, code: item.expected.code, path: item.expected.path }, label);
       }
