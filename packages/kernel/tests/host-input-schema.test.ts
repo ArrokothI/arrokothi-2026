@@ -342,13 +342,16 @@ for (const row of SHAPED) {
     const w = world();
     const cases = casesOf(schema);
     assert.ok(cases.length > 0, "the schema declares positions");
+    // One baseline view for the whole test: each case must leave it as it was, and the comparison after
+    // each case names that case. The foreign-call baseline is retaken after each comparison, since reading
+    // the views may itself read the clock.
+    const views = w.views();
+    let calls = w.calls();
     for (const item of cases) {
       const copied = schema.map((parameter) => plainParameter(parameter, w));
       copied[item.parameter] = item.edit(copied[item.parameter]);
       const label = `${row.name} ${item.label}`;
       hostCalls = 0;
-      const views = w.views();
-      const calls = w.calls();
       // The copier's own refusal: its path and shape (the timer and attempt answers carry neither).
       if (!("code" in item.expected) || item.expected.copy) {
         const own = copierOf(row)(...copied);
@@ -359,6 +362,7 @@ for (const row of SHAPED) {
       assert.equal(hostCalls, 0, `${label}: no getter, setter or trap ran`);
       assert.equal(w.calls(), calls, `${label}: no clock, Driver, port or adapter call`);
       assert.equal(w.views(), views, `${label}: nothing changed`);
+      calls = w.calls();
     }
   });
 

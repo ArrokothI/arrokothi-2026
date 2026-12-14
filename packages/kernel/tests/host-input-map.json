@@ -464,7 +464,7 @@
       "entries": [
         {
           "old": "-",
-          "new": "counts Object.getOwnPropertyDescriptor and Reflect.ownKeys on marked objects through wrappers installed before the Kernel loads, and checks every host-input-reads.json row, its answer and zero host calls",
+          "new": "counts Object.getOwnPropertyDescriptor and Reflect.ownKeys on marked objects through wrappers installed before it loads its own marked instance of the Kernel's modules (a resolve hook), and checks every host-input-reads.json row, its answer and zero host calls",
           "kind": "runner",
           "ref": "design 02 §1"
         }

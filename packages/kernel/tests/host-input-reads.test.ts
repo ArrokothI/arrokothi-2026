@@ -2,18 +2,37 @@
  * HOST-INPUT-01 round 2 (design 02 §1 and §2; review 01 HI-R01-01 and HI-R01-02): the descriptor queries an
  * entry copy makes, row by row of `host-input-reads.json`, which was committed before this file.
  *
- * Counting replaces `Object.getOwnPropertyDescriptor` and `Reflect.ownKeys` with wrappers before any Kernel
- * module loads (the imports below are dynamic for that reason), so the copier's load-time references are the
- * wrappers and the counts do not depend on how the copier spells its reads. Only objects a row marks are
- * counted, and only during the row's call. `node --test` runs this file in its own process; no registry case
- * runs it.
+ * Counting replaces `Object.getOwnPropertyDescriptor` and `Reflect.ownKeys` with wrappers, then loads its
+ * own instance of the Kernel's modules (the imports below are dynamic for that reason), so the copier's
+ * load-time references are the wrappers and the counts do not depend on how the copier spells its reads.
+ * Only objects a row marks are counted, and only during the row's call. `node --test` runs this file in its
+ * own process; no registry case runs it.
+ *
+ * Own instance: a resolve hook marks each relative import made from this file, and from every module it
+ * marks, with the query `?host-input-reads`, so each of them loads once more, after the wrappers. A process
+ * that loaded the Kernel before this file ran, such as one under the poison sweep's preload, keeps its own
+ * instance; this file's calls go to the marked one, which that preload neither wraps nor poisons.
  */
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const MARK = "host-input-reads";
+const SELF = import.meta.url;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const parent = context.parentURL;
+    const marked = parent !== undefined && (parent === SELF || new URL(parent).searchParams.has(MARK));
+    if (!marked || !(specifier.startsWith("./") || specifier.startsWith("../"))) return nextResolve(specifier, context);
+    const url = new URL(specifier, parent);
+    url.search = `?${MARK}`;
+    return { url: url.href, shortCircuit: true };
+  },
+});
 
 const PrimordialDescriptor = Object.getOwnPropertyDescriptor;
 const PrimordialOwnKeys = Reflect.ownKeys;

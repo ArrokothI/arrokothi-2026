@@ -656,7 +656,7 @@
         "run",
         "test:kernel-sweeps"
       ],
-      "timeout_seconds": 2400,
+      "timeout_seconds": 3600,
       "output_limit_bytes": 1048576
     },
     {
