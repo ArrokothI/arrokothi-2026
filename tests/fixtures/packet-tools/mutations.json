@@ -20266,6 +20266,23 @@
             }
           ],
           "id": "mutation-289f7a9fcb2ce13c36243c6453a90666762e32409b7a9ac8012851bd0e899a6a"
+        },
+        {
+          "name": "HI-FR-01 mutable byte wrapper",
+          "operator": "remove-freeze",
+          "obligation": "Keep the outer byte wrapper frozen even when the inner result is frozen (review 03 HI-R03-01, owner choice 07 decision 3)",
+          "path": "packages/kernel/src/host-input.ts",
+          "before": "PrimordialObjectFreeze({ copied: PrimordialObjectFreeze(copied) })",
+          "after": "({ copied: PrimordialObjectFreeze(copied) })",
+          "expected_targets": [
+            {
+              "file": "packages/kernel/tests/host-input-schema.test.ts",
+              "path": [
+                "copy schemas: each copier's copy of the full plain input has exactly the schema's member tree and kinds"
+              ]
+            }
+          ],
+          "id": "mutation-885934a81e66292edb8db061a722ff505dce9e8fcde09d224cc95155eac85ba2"
         }
       ],
       "category": "host-input-claim-controls",
@@ -20289,9 +20306,10 @@
           "HI-SH-06 rule Proxy prototype read as absent",
           "HI-DR-01 schema omits a nested member",
           "HI-DR-02 copier copies an undeclared nested member",
-          "HI-DR-03 schema declares an uncopied nested member"
+          "HI-DR-03 schema declares an uncopied nested member",
+          "HI-FR-01 mutable byte wrapper"
         ],
-        "required_result": "Each mutant makes one claim of design 03's table false without changing any refusal answer's channel; exactly the schema tests listed for it fail."
+        "required_result": "Exactly the listed schema tests must fail for each edit, including removal of the outer byte-wrapper freeze."
       },
       "targets": {
         "flags": [
