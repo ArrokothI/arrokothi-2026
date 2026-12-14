@@ -1,18 +1,34 @@
 /**
- * HOST-INPUT-01 round 2 (design 02 §3; owner choice 05 decision 2; review 01 HI-R01-04): the first answer of
- * every entry with shaped host input, generated from its copier's schema (`COPY_SCHEMAS` in
- * `src/host-input.ts`), nested positions included. Nothing here lists positions by hand: a position added to
- * a schema is tested without editing this file, and the member-tree test fails until a member a copier
- * gains is declared in its schema.
+ * HOST-INPUT-01 round 2 (design 02 §3; owner choice 05 decision 2; review 01 HI-R01-04), made precise in
+ * round 3 (design 03; owner choice 06; review 02 HI-R02-02, -03 and -05): the first answer of every entry
+ * with shaped host input, generated from its copier's schema (`COPY_SCHEMAS` in `src/host-input.ts`), nested
+ * positions included. Positions are not listed here by hand.
  *
  * For each entry, at one ordinary state (E with its first exchange open, a hidden E2 in tenant-b, a claimed
  * dispatch owner), every holder, member, list and nested record of the full plain input gets each forbidden
- * shape. Each case pins the complete answer in the entry's channel, the copier's own refusal, zero getter,
- * setter, trap, clock, Driver, port and adapter calls, and the unchanged views of both Executions, the
- * pending work and both scopes' policy. Twins (the plain input, a Proxy at a scalar or byte position, an
- * all-own holder over a Proxy prototype, a dense list over one) run on fresh states and must not be copy
- * refusals. The registry's wrong-channel mutants (`mutations.json`, `host-input.wrong-channel`) each expect
- * exactly one entry's first test to fail.
+ * shape. Each case compares:
+ * - the complete answer in the entry's channel, and the copier's own refusal;
+ * - getter, setter and Proxy-trap calls on the input: none;
+ * - calls of each method of the Driver, the clock, the contract port and the adapter: none. Each fake is
+ *   checked against `Required<...>` of its interface, so a method added to one fails the typecheck until it
+ *   is counted. Member lookups on them are not counted;
+ * - the views of both Executions, the visible list, the pending timers, both Executions' Effects, the
+ *   pending Effects and both scopes' policy, and whether the claimed dispatch owner is still current: as
+ *   before the first case. After the cases the next claim must take the epoch after the world's own.
+ * `submitOutcome` gets an envelope whose every `OutcomeEnvelope` member (the list is typechecked against
+ * the interface) is a getter over a Proxy prototype; a refused caller copy must leave it unread.
+ *
+ * Twins run on fresh states and must not be copy refusals: the plain input, a Proxy at a scalar or byte
+ * position, an all-own holder over a Proxy prototype, a dense list over one. The plain input, the all-own
+ * holders and the dense lists must be answered exactly as the plain input is.
+ *
+ * Two binding tests tie each schema to its copier for the full plain input: the parameter names against the
+ * entry table, and the copy's member tree, at every depth, with each leaf's kind (scalar, list, byte root,
+ * nested record) judged from the copy alone. They do not compare optional against required actor lists, a
+ * record's gate or member order.
+ *
+ * Registry cases: `host-input.wrong-channel` (each entry's refusal answer changed) and
+ * `host-input.claim-controls` (design 03's controls), in `tests/fixtures/packet-tools/mutations.json`.
  *
  * The file builds its coordinator from the test factory with fake ports, so a registry evidence copy, which
  * has no workspace install, can run it.
@@ -21,9 +37,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import type { AuthenticatedCaller, CreateExecutionRequest } from "../src/index.ts";
+import type { AuthenticatedCaller, CreateExecutionRequest, ExecutionDriver, OutcomeEnvelope } from "../src/index.ts";
 import { POLICY_CONTRACT } from "../src/admission.ts";
+import type { ActionAdapter, ActionReport, ActionRequest } from "../src/effect-dispatch.ts";
 import { createTestEffectCoordinator } from "../src/effect-mode.ts";
+import { markedReceived } from "../src/host-marker.ts";
+import type { OperationCheckAnswer, OperationCheckRequest, OperationContractPort } from "../src/operation-port.ts";
+import type { KernelClock } from "../src/time.ts";
 import * as hostInput from "../src/host-input.ts";
 import { COPY_SCHEMAS, type ActorMemberSchema, type ParameterSchema, type RecordMemberSchema, type RuleMemberSchema } from "../src/host-input.ts";
 import { ENTRY_TABLE, type EntryRow } from "./host-input-entries.ts";
@@ -67,22 +87,29 @@ interface World {
   readonly executionId: string;
   readonly hidden: string;
   readonly capabilities: Readonly<Record<string, unknown>>;
-  /** Clock, Driver, port and adapter calls so far. */
+  /** Calls of every method of the clock, the Driver, the contract port and the adapter so far. */
   readonly calls: () => string;
-  /** Every view the call could change. */
+  /** Every view the call could change, and whether the claimed dispatch owner is still the current one. */
   readonly views: () => string;
+  /** The epoch of the dispatch owner the world claimed. */
+  readonly ownerEpoch: number;
 }
 
 function world(): World {
-  const foreign = { clock: 0, checked: 0, invoked: 0 };
+  // One counter per method. Each fake is checked against `Required<...>` of its interface, so a method added
+  // to the Driver, clock, port or adapter contract fails the typecheck until it is counted here.
+  const foreign = { now: 0, deliver: 0, isSafeToReplace: 0, requestCancellation: 0, check: 0, invoke: 0 };
   const driver = recordingDriver();
-  const made = createTestEffectCoordinator(
-    { driver, clock: { now: () => (foreign.clock++, 0) } },
-    {
-      adapter: { invoke: (_request: unknown, report: { handedOff(): void }) => (foreign.invoked++, report.handedOff(), undefined) },
-      contracts: { check: () => (foreign.checked++, { verdict: "conforms" }) },
-    } as never,
-  );
+  const counted = {
+    driverId: driver.driverId,
+    deliver: (...args: Parameters<ExecutionDriver["deliver"]>): undefined => (foreign.deliver++, driver.deliver(...args)),
+    isSafeToReplace: (...args: Parameters<NonNullable<ExecutionDriver["isSafeToReplace"]>>): boolean => (foreign.isSafeToReplace++, driver.isSafeToReplace?.(...args) === true),
+    requestCancellation: (): undefined => (foreign.requestCancellation++, undefined),
+  } satisfies Required<ExecutionDriver>;
+  const clock = { now: (): number => (foreign.now++, 0) } satisfies Required<KernelClock>;
+  const adapter = { invoke: (_request: ActionRequest, report: ActionReport): undefined => (foreign.invoke++, report.handedOff(), undefined) } satisfies Required<ActionAdapter>;
+  const contracts = { check: (_request: OperationCheckRequest): OperationCheckAnswer => (foreign.check++, { verdict: "unknown_operation" }) } satisfies Required<OperationContractPort>;
+  const made = createTestEffectCoordinator({ driver: counted, clock }, { adapter, contracts });
   const kernel = made.coordinator;
   const facade = made.effects;
   const executionId = accepted(kernel.createExecution(AUTHOR, creation("schema-e", "tenant-a"))).executionId;
@@ -97,9 +124,13 @@ function world(): World {
     executionId,
     hidden,
     capabilities: { submission, owner },
-    calls: () => JSON.stringify([foreign, driver.seen.length, driver.submissions.length]),
+    ownerEpoch: owner.epoch,
+    calls: () => JSON.stringify(foreign),
     views: () =>
       JSON.stringify([
+        // The claimed owner is current exactly when an attempt with it passes the owner fence: a key naming
+        // no Effect then answers `unknown_effect`, and a superseded owner `stale_dispatcher`. Nothing is recorded.
+        facade.attemptEffect(owner, { executionId: "schema-none", effectId: "schema-none" }),
         kernel.inspect(OBSERVER, executionId),
         kernel.inspect(OBSERVER, hidden),
         kernel.visibleExecutions(OBSERVER),
@@ -284,10 +315,25 @@ function casesOf(schema: readonly ParameterSchema[]): Case[] {
 const reasonOf = (path: string, shape: hostInput.HostInputShape): string =>
   `host input ${path} ${shape === "has a Proxy prototype" ? shape : `is ${shape}`}; the Kernel accepts plain data only`;
 
+/**
+ * Every member of `OutcomeEnvelope`, optional ones included. `satisfies` makes the typecheck fail when the
+ * interface gains or loses a member that this list does not.
+ */
+const ENVELOPE_MEMBERS = {
+  executionId: true,
+  activationId: true,
+  writerEpoch: true,
+  baseProgressRevision: true,
+  progress: true,
+  emissions: true,
+  effects: true,
+  next: true,
+} as const satisfies Record<keyof OutcomeEnvelope, true>;
+
 /** An Outcome envelope whose every member is a getter, over a Proxy prototype: the caller copy must leave it unread. */
 const observableEnvelope = (): object => {
   const envelope = Object.create(proxy({})) as object;
-  for (const key of ["executionId", "activationId", "writerEpoch", "baseProgressRevision", "progress", "next", "effects"]) getter(envelope, key);
+  for (const key of Object.keys(ENVELOPE_MEMBERS)) getter(envelope, key);
   return envelope;
 };
 
@@ -364,24 +410,32 @@ for (const row of SHAPED) {
       assert.equal(w.views(), views, `${label}: nothing changed`);
       calls = w.calls();
     }
+    // Only a claim moves the dispatch epoch, and a claim mints a new owner. The next claim takes the epoch
+    // after the world's own, so no refusal above moved it.
+    assert.equal(w.facade.claimDispatch().epoch, w.ownerEpoch + 1, `${row.name}: the dispatch epoch did not move`);
   });
 
   test(`entry ${row.number} ${row.name}: the plain input and its positional twins are not copy refusals`, () => {
-    const twins: { readonly label: string; readonly parameter: number; readonly edit: (plain: unknown) => unknown }[] = [{ label: "the full plain input", parameter: -1, edit: (plain) => plain }];
+    // `same`: the twin must be answered exactly as the full plain input is, on a fresh state of its own.
+    const twins: { readonly label: string; readonly parameter: number; readonly edit: (plain: unknown) => unknown; readonly same: boolean }[] = [{ label: "the full plain input", parameter: -1, edit: (plain) => plain, same: true }];
     schema.forEach((parameter, index) => {
       const holders = (names: readonly string[], path: string, members: readonly (RecordMemberSchema | ActorMemberSchema | RuleMemberSchema)[]): void => {
-        twins.push({ label: `${path}: every member own, over a Proxy prototype`, parameter: index, edit: (plain) => at(plain, names, (holder) => without(holder, "", proxy({}))) });
+        twins.push({ label: `${path}: every member own, over a Proxy prototype`, parameter: index, edit: (plain) => at(plain, names, (holder) => without(holder, "", proxy({}))), same: true });
         for (const member of members) {
           const memberPath = `${path}.${member.name}`;
-          if (member.kind === "scalar" || member.kind === "bytes") twins.push({ label: `${memberPath}: a Proxy at a ${member.kind} position`, parameter: index, edit: (plain) => at(plain, [...names, member.name], () => proxy({})) });
+          if (member.kind === "scalar" || member.kind === "bytes") twins.push({ label: `${memberPath}: a Proxy at a ${member.kind} position`, parameter: index, edit: (plain) => at(plain, [...names, member.name], () => proxy({})), same: false });
           if (member.kind === "list" || member.kind === "optional list") {
-            if (parameter.kind === "actor") twins.push({ label: `${memberPath}: a dense list over a Proxy prototype`, parameter: index, edit: (plain) => at(plain, [...names, member.name], () => Object.setPrototypeOf(["tenant-a"], proxy([]))) });
+            if (parameter.kind === "actor") twins.push({ label: `${memberPath}: a dense list over a Proxy prototype`, parameter: index, edit: (plain) => at(plain, [...names, member.name], () => Object.setPrototypeOf(["tenant-a"], proxy([]))), same: true });
           }
           if (member.kind === "record") holders([...names, member.name], memberPath, member.members);
         }
       };
       if (parameter.kind === "actor" || parameter.kind === "record" || parameter.kind === "rule") holders([], parameter.name, parameter.members);
     });
+    const plainAnswer = ((): unknown => {
+      const w = world();
+      return call(row, w, entryArguments(row, schema.map((parameter) => plainParameter(parameter, w)), w, () => ({})));
+    })();
     for (const twin of twins) {
       const w = world();
       const copied = schema.map((parameter) => plainParameter(parameter, w));
@@ -393,6 +447,7 @@ for (const row of SHAPED) {
       const answer = call(row, w, entryArguments(row, copied, w, () => ({})));
       const refusal = (answer as { readonly ok?: boolean; readonly error?: { readonly reason?: string } }).error?.reason ?? "";
       assert.doesNotMatch(refusal, /^host input /, `${label}: the entry does not refuse it as a shape`);
+      if (twin.same) assert.deepEqual(answer, plainAnswer, `${label}: answered as the plain input`);
       assert.equal(hostCalls, 0, `${label}: no getter, setter or trap ran`);
     }
   });
@@ -406,40 +461,54 @@ test("copy schemas: the table's copiers and COPY_SCHEMAS name the same copiers a
   for (const row of copiers) assert.deepEqual(COPY_SCHEMAS[row.copier!]!.map((parameter) => parameter.name), row.copied, row.name);
 });
 
-/** The member tree a copy should have, from the schema. */
+/**
+ * The member tree a copy should have, from the schema, with the kind of each leaf: `scalar` (a primitive or
+ * a marker), `list` (a frozen array), `bytes` (a copied byte root) or a nested record. Each rule member is
+ * its presence and its value.
+ */
 function treeOf(parameter: ParameterSchema): unknown {
   const record = (members: readonly RecordMemberSchema[]): unknown =>
-    Object.fromEntries(members.map((member) => [member.name, member.kind === "record" ? record(member.members) : member.kind === "scalar" ? "leaf" : { copied: "leaf" }]));
+    Object.fromEntries(members.map((member) => [member.name, member.kind === "record" ? record(member.members) : member.kind]));
   switch (parameter.kind) {
     case "actor":
-      return Object.fromEntries(parameter.members.map((member) => [member.name, "leaf"]));
+      return Object.fromEntries(parameter.members.map((member) => [member.name, member.kind === "text" ? "scalar" : "list"]));
     case "record":
       return record(parameter.members);
     case "rule":
-      return Object.fromEntries(parameter.members.map((member) => [member.name, { present: "leaf", value: "leaf" }]));
+      return Object.fromEntries(parameter.members.map((member) => [member.name, { present: "scalar", value: member.kind }]));
     default:
-      return "leaf";
+      return "scalar";
   }
 }
 
-/** The member tree of a copy: every own key, in order, down to the schema's leaves. */
+/** What a copied value is, judged from the copy alone. */
+const kindOfCopy = (value: unknown): string => {
+  if (typeof value !== "object" || value === null || markedReceived(value) !== null) return "scalar";
+  if (Array.isArray(value)) return "list";
+  return Object.keys(value).join() === "copied" ? "bytes" : "record";
+};
+
+/**
+ * The member tree of a copy: every own key, down to the schema's leaves, and the kind of each value there.
+ * Below a key the schema lacks, the value's own kind stands in.
+ */
 function treeOfCopy(value: unknown, shape: unknown): unknown {
-  if (shape === "leaf") return "leaf";
-  assert.ok(typeof value === "object" && value !== null, "a record position copies as a record");
+  if (typeof shape !== "object" || shape === null || kindOfCopy(value) !== "record") return kindOfCopy(value);
   assert.ok(Object.isFrozen(value), "a copied record is frozen");
-  return Object.fromEntries(Object.keys(value).map((key) => [key, treeOfCopy((value as Record<string, unknown>)[key], (shape as Record<string, unknown>)[key] ?? "leaf")]));
+  return Object.fromEntries(Object.keys(value as object).map((key) => [key, treeOfCopy((value as Record<string, unknown>)[key], (shape as Record<string, unknown>)[key] ?? null)]));
 }
 
-test("copy schemas: each copier's copy of the full plain input has exactly the schema's member tree", () => {
+test("copy schemas: each copier's copy of the full plain input has exactly the schema's member tree and kinds", () => {
   const w = world();
   const resultKey = (parameter: ParameterSchema): string => (parameter.kind === "actor" ? "actor" : parameter.kind === "target" ? "target" : "given");
   for (const [copier, schema] of Object.entries(COPY_SCHEMAS)) {
     const copy = (hostInput as unknown as Record<string, (...values: unknown[]) => unknown>)[copier]!(...schema.map((parameter) => plainParameter(parameter, w))) as Record<string, unknown>;
     if (schema.every((parameter) => parameter.kind === "scalar")) {
-      assert.deepEqual(treeOfCopy(copy, Object.fromEntries(schema.map((parameter) => [parameter.name, "leaf"]))), Object.fromEntries(schema.map((parameter) => [parameter.name, "leaf"])), copier);
+      const scalars = Object.fromEntries(schema.map((parameter) => [parameter.name, "scalar"]));
+      assert.deepEqual(treeOfCopy(copy, scalars), scalars, copier);
       continue;
     }
-    const shape: Record<string, unknown> = { ok: "leaf" };
+    const shape: Record<string, unknown> = { ok: "scalar" };
     for (const parameter of schema) shape[resultKey(parameter)] = treeOf(parameter);
     assert.equal(copy.ok, true, copier);
     assert.deepEqual(treeOfCopy(copy, shape), shape, copier);
