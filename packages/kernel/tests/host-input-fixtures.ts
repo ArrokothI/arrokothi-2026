@@ -47,9 +47,16 @@ export interface Fixture {
   readonly id: string;
   readonly file: string;
   readonly edit: (text: string) => string;
-  /** The one rule that must report it, or `null` for the positive control. */
+  /** The one rule that must report it, or `null` for a positive control. */
   readonly rule: EntryReport["rule"] | null;
+  /** Other rules that must report it too (design 02 §5: a shadowed copier is R2's and R1's), and no others. */
+  readonly also?: readonly EntryReport["rule"][];
+  /** A positive control's title, when it is not a legal read of the copy. */
+  readonly legal?: string;
 }
+
+const ALIAS = 'import { copyTargetEntry as originalCopy } from "./host-input.ts";\n';
+const INSPECT_COPY = "    const copied = copyTargetEntry(caller, executionId);\n";
 
 export const FIXTURES: readonly Fixture[] = [
   { id: "MF-1a", file: COORDINATOR, rule: "R1", edit: (text) => after(text, CANCEL, TARGET, "    const late = caller.namespace;\n") },
@@ -65,4 +72,28 @@ export const FIXTURES: readonly Fixture[] = [
   { id: "MF-6", file: COORDINATOR, rule: "R1", edit: (text) => after(text, INSPECT, TARGET, "    const pair = { caller };\n") },
   { id: "MF-7", file: COORDINATOR, rule: "R4", edit: (text) => after(text, INSPECT, TARGET, "    const widened = { ...actor, scopes: [] };\n") },
   { id: "MF-8", file: COORDINATOR, rule: "R5", edit: (text) => after(text, INSPECT, TARGET, "    const bridge = effectModeAccess();\n") },
+  // Review 01 HI-R01-07: a local function of the copier's name, hoisted in `inspect`, calls the real copier
+  // under an alias and then reads the host caller. The callee is resolved by symbol, so it is not the copier.
+  {
+    id: "MF-9",
+    file: COORDINATOR,
+    rule: "R2",
+    also: ["R1"],
+    edit: (text) =>
+      ALIAS +
+      after(
+        text,
+        INSPECT,
+        TARGET,
+        "    function copyTargetEntry(a: Parameters<typeof originalCopy>[0], id: string) {\n      const snapshot = originalCopy(a, id);\n      void a.namespace;\n      return snapshot;\n    }\n",
+      ),
+  },
+  // Its legal twin: the copier imported under another name and called first is the copier.
+  {
+    id: "MF-9a",
+    file: COORDINATOR,
+    rule: null,
+    legal: "the copier called first under an import alias is reported by no rule",
+    edit: (text) => ALIAS + once(text, INSPECT + INSPECT_COPY, INSPECT + INSPECT_COPY.replace("copyTargetEntry(", "originalCopy(")),
+  },
 ];

@@ -28,7 +28,7 @@ test("HI-5: the unmodified source satisfies every entry rule", () => {
 });
 
 for (const fixture of FIXTURES) {
-  test(`HI-5 ${fixture.id}: ${fixture.rule === null ? "a legal read of the copy is reported by no rule" : `reported by ${fixture.rule} and by no other rule`}`, () => {
+  test(`HI-5 ${fixture.id}: ${fixture.rule === null ? (fixture.legal ?? "a legal read of the copy is reported by no rule") : `reported by ${[fixture.rule, ...(fixture.also ?? [])].join(" and ")} and by no other rule`}`, () => {
     const edited = fixture.edit(readFileSync(fixture.file, "utf8"));
     const mutated = buildZone(zoneFiles(), new Map([[fixture.file, edited]]), zone);
     const reports = checkEntryCopies(mutated);
@@ -37,7 +37,8 @@ for (const fixture of FIXTURES) {
       return;
     }
     assert.ok(reports.length > 0, `${fixture.id} is reported`);
-    assert.deepEqual([...new Set(reports.map((item) => item.rule))], [fixture.rule], JSON.stringify(reports));
+    const expected = [fixture.rule, ...(fixture.also ?? [])].sort();
+    assert.deepEqual([...new Set(reports.map((item) => item.rule))].sort(), expected, JSON.stringify(reports));
   });
 }
 

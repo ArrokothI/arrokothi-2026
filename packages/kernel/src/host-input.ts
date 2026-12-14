@@ -243,13 +243,21 @@ const lookup = (state: Reading, holder: object | null, key: string, holderPath: 
   state.present = false;
   state.value = undefined;
   if (holder === null) return;
+  walk(state, holder, true, key, holderPath);
+};
+
+/**
+ * The walk of `lookup` from `start`, which is the holder itself when `own` is true and a non-Proxy prototype
+ * of it otherwise. Each object on the way is asked for `key` once.
+ */
+const walk = (state: Reading, start: object, own: boolean, key: string, holderPath: string): void => {
   const path = `${holderPath}.${key}`;
-  let current: object = holder;
-  let own = true;
+  let current: object = start;
+  let isOwn = own;
   while (true) {
     const descriptor = PrimordialGetOwnPropertyDescriptor(current, key);
     if (descriptor !== undefined) {
-      if (!own) fault(state, path, "inherited");
+      if (!isOwn) fault(state, path, "inherited");
       else if (!isDataDescriptor(descriptor)) fault(state, path, "an accessor");
       else {
         state.present = true;
@@ -264,7 +272,7 @@ const lookup = (state: Reading, holder: object | null, key: string, holderPath: 
       return;
     }
     current = next;
-    own = false;
+    isOwn = false;
   }
 };
 
@@ -288,6 +296,12 @@ export const parseCopiedBytes = (root: CopiedBytes | undefined): ValueAcceptance
 };
 
 /**
+ * A non-Proxy array's own `length`, read once from its own descriptor (design 02 §1). No host code can run
+ * between this read and the element reads that follow it, so the loop needs no second look.
+ */
+const lengthOf = (list: readonly unknown[]): number => descriptorValue(PrimordialGetOwnPropertyDescriptor(list, "length") as PropertyDescriptor) as number;
+
+/**
  * A caller or approver list (owner choice 01): not a Proxy, an array, then every own index below its own
  * `length` in order. The prototype is never consulted, so a hole is refused even when a prototype would
  * answer for it, and a Proxy prototype of a dense array is never touched.
@@ -302,8 +316,9 @@ const listOf = (state: Reading, value: unknown, path: string): readonly string[]
     return null;
   }
   const list = value as readonly unknown[];
+  const length = lengthOf(list);
   const out: string[] = [];
-  for (let index = 0; index < list.length; index += 1) {
+  for (let index = 0; index < length; index += 1) {
     const descriptor = PrimordialGetOwnPropertyDescriptor(list, `${index}`);
     if (descriptor === undefined) {
       fault(state, `${path}[${index}]`, "a list with a hole");
@@ -682,9 +697,47 @@ const ruleRefusal = (code: RuleCopyRefusal["code"], path: string): RuleCopyRefus
 const ruleFault = (state: Reading, name: string): RuleCopyRefusal =>
   state.shape === "has a Proxy prototype" ? ruleRefusal("unsupported_form", "") : state.shape === "an accessor" ? ruleRefusal("accessor_member", name) : ruleRefusal("unsupported_form", name);
 
+/**
+ * The rule's own keys and the one descriptor the own-key pass queried for each, in own-key order (design 02
+ * §1). The declared pass reads a member from here, so no own member is asked twice.
+ */
+interface OwnCapture {
+  readonly keys: readonly string[];
+  readonly descriptors: readonly (PropertyDescriptor | undefined)[];
+}
+
+/**
+ * One declared rule member, from the capture when the rule owns it. A member that is not among the own keys
+ * was settled absent on the holder by `Reflect.ownKeys`, so the walk starts at the holder's prototype: `null`
+ * or a load-time root means absent, a Proxy is refused at `rule` before it is asked anything, and any other
+ * prototype is asked once, as `lookup` asks it.
+ */
+const capturedMember = (state: Reading, holder: object, captured: OwnCapture, name: string): void => {
+  state.present = false;
+  state.value = undefined;
+  for (let index = 0; index < captured.keys.length; index += 1) {
+    if (readAt(captured.keys, index) !== name) continue;
+    const descriptor = readAt(captured.descriptors, index);
+    if (descriptor === undefined) break;
+    if (!isDataDescriptor(descriptor)) fault(state, `rule.${name}`, "an accessor");
+    else {
+      state.present = true;
+      state.value = descriptorValue(descriptor);
+    }
+    return;
+  }
+  const next = PrimordialGetPrototypeOf(holder) as object | null;
+  if (next === null || isRoot(next)) return;
+  if (isProxyValue(next)) {
+    fault(state, "rule", "has a Proxy prototype");
+    return;
+  }
+  walk(state, next, false, name, "rule");
+};
+
 /** One scalar rule member, presence kept. */
-const ruleMember = (state: Reading, holder: object, name: string): CopiedRuleMember | null => {
-  lookup(state, holder, name, "rule");
+const ruleMember = (state: Reading, holder: object, captured: OwnCapture, name: string): CopiedRuleMember | null => {
+  capturedMember(state, holder, captured, name);
   if (state.shape !== null) return null;
   return PrimordialObjectFreeze({ present: state.present, value: scalar(state.value) });
 };
@@ -693,8 +746,9 @@ const ruleMember = (state: Reading, holder: object, name: string): CopiedRuleMem
 const ruleListOf = (value: unknown): readonly unknown[] | null => {
   if (!isHolder(value) || isProxyValue(value) || !PrimordialArrayIsArray(value)) return null;
   const list = value as readonly unknown[];
+  const length = lengthOf(list);
   const out: unknown[] = [];
-  for (let index = 0; index < list.length; index += 1) {
+  for (let index = 0; index < length; index += 1) {
     const descriptor = PrimordialGetOwnPropertyDescriptor(list, `${index}`);
     if (descriptor === undefined || !isDataDescriptor(descriptor)) return null;
     appendOwn(out, scalar(descriptorValue(descriptor)));
@@ -703,15 +757,16 @@ const ruleListOf = (value: unknown): readonly unknown[] | null => {
 };
 
 /** One list rule member, presence kept; any shape but a dense own-data array is "not a list". */
-const ruleList = (state: Reading, holder: object, name: string): CopiedRuleList | null => {
-  lookup(state, holder, name, "rule");
+const ruleList = (state: Reading, holder: object, captured: OwnCapture, name: string): CopiedRuleList | null => {
+  capturedMember(state, holder, captured, name);
   if (state.shape !== null) return null;
   return PrimordialObjectFreeze({ present: state.present, value: ruleListOf(state.value) });
 };
 
 /**
- * The facade's one snapshot of a policy rule: today's form check and own-key walk, then each declared
- * member's descriptor once, in declaration order, with presence kept. An inherited declared member is
+ * The facade's one snapshot of a policy rule: today's form check and own-key walk, which keeps the one
+ * descriptor it queries per own key, then each declared member in declaration order, with presence kept: an
+ * own member from that capture, an absent one by walking the prototypes (design 02 §1). An inherited declared member is
  * `unsupported_form` at the member, and a Proxy prototype `unsupported_form` at `""`. Lists are captured as
  * element copies or as "not a list"; `readPolicyRule` then answers every content code at its existing point.
  * A throw while snapshotting is `unsupported_form` at `""`, as the reader's contained failure was.
@@ -721,29 +776,34 @@ export const copyRuleEntry = (rule: unknown): RuleCopyRefusal | { readonly ok: t
     if (rule === null || typeof rule !== "object" || isProxyValue(rule) || PrimordialArrayIsArray(rule)) return ruleRefusal("unsupported_form", "");
     const holder: object = rule;
     const keys = PrimordialReflectOwnKeys(holder);
+    const ownKeys: string[] = [];
+    const ownDescriptors: (PropertyDescriptor | undefined)[] = [];
     for (let index = 0; index < keys.length; index += 1) {
       const key = readAt(keys, index);
       if (typeof key !== "string") return ruleRefusal("unsupported_form", "");
       const descriptor = PrimordialGetOwnPropertyDescriptor(holder, key);
       if (descriptor !== undefined && !isDataDescriptor(descriptor)) return ruleRefusal("accessor_member", key);
       if (!isRuleMember(key)) return ruleRefusal("unknown_member", key);
+      appendOwn(ownKeys, key);
+      appendOwn(ownDescriptors, descriptor);
     }
+    const captured: OwnCapture = PrimordialObjectFreeze({ keys: PrimordialObjectFreeze(ownKeys), descriptors: PrimordialObjectFreeze(ownDescriptors) });
     const state = reading();
-    const ruleId = ruleMember(state, holder, "ruleId");
+    const ruleId = ruleMember(state, holder, captured, "ruleId");
     if (ruleId === null) return ruleFault(state, "ruleId");
-    const contract = ruleMember(state, holder, "contract");
+    const contract = ruleMember(state, holder, captured, "contract");
     if (contract === null) return ruleFault(state, "contract");
-    const scope = ruleMember(state, holder, "scope");
+    const scope = ruleMember(state, holder, captured, "scope");
     if (scope === null) return ruleFault(state, "scope");
-    const kind = ruleMember(state, holder, "kind");
+    const kind = ruleMember(state, holder, captured, "kind");
     if (kind === null) return ruleFault(state, "kind");
-    const operation = ruleMember(state, holder, "operation");
+    const operation = ruleMember(state, holder, captured, "operation");
     if (operation === null) return ruleFault(state, "operation");
-    const accounts = ruleList(state, holder, "accounts");
+    const accounts = ruleList(state, holder, captured, "accounts");
     if (accounts === null) return ruleFault(state, "accounts");
-    const revisions = ruleList(state, holder, "revisions");
+    const revisions = ruleList(state, holder, captured, "revisions");
     if (revisions === null) return ruleFault(state, "revisions");
-    const consent = ruleMember(state, holder, "consent");
+    const consent = ruleMember(state, holder, captured, "consent");
     if (consent === null) return ruleFault(state, "consent");
     const given = PrimordialObjectFreeze({ ruleId, contract, scope, kind, operation, accounts, revisions, consent }) as CopiedPolicyRule;
     return PrimordialObjectFreeze({ ok: true as const, given });

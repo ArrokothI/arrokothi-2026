@@ -2473,6 +2473,20 @@ const handoffFunctions = (zone: Zone, file: string, fn: string): ts.NodeArray<ts
  * The claim is bounded to the declared entries and types (017 L-11): erased types cannot police a direct
  * JavaScript import of the bridge, and a deliberately evasive program is outside it.
  */
+/**
+ * Whether `node` calls the copier `copier` exported by `host-input.ts` (design 02 §5, review 01 HI-R01-07).
+ * The callee is resolved by symbol, through an import alias, not by its spelling, so a local function of
+ * the copier's name is not the copier and the copier imported under another name is.
+ */
+function callsCopier(zone: Zone, node: ts.Node, copier: string): node is ts.CallExpression {
+  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return false;
+  let symbol = zone.checker.getSymbolAtLocation(node.expression);
+  if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) symbol = zone.checker.getAliasedSymbol(symbol);
+  const declaration = symbol?.declarations?.[0];
+  return symbol !== undefined && symbol.name === copier && declaration !== undefined &&
+    basename(declaration.getSourceFile().fileName) === "host-input.ts";
+}
+
 export function checkEntryCopies(zone: Zone): EntryReport[] {
   const reports: EntryReport[] = [];
   const report = (rule: EntryReport["rule"], text: string): void => {
@@ -2504,7 +2518,7 @@ export function checkEntryCopies(zone: Zone): EntryReport[] {
     const first = body.statements[0];
     const declaration = first !== undefined && ts.isVariableStatement(first) && first.declarationList.declarations.length === 1 ? first.declarationList.declarations[0]! : undefined;
     const copy = declaration?.initializer !== undefined ? strip(declaration.initializer) : undefined;
-    const copyCall = copy !== undefined && ts.isCallExpression(copy) && ts.isIdentifier(copy.expression) && copy.expression.text === row.copier ? copy : undefined;
+    const copyCall = copy !== undefined && callsCopier(zone, copy, row.copier) ? copy : undefined;
     if (copyCall === undefined || declaration === undefined || !ts.isIdentifier(declaration.name)) report("R2", `${row.name}: the first statement is not the ${row.copier} call`);
     else if (row.refusal !== "none" && !isRefusalStatement(body.statements[1], declaration.name.text)) report("R2", `${row.name}: the second statement is not the refusal return`);
     // R1: one reference per host parameter, as its copier argument. R1 judges against the copier call
@@ -2512,7 +2526,7 @@ export function checkEntryCopies(zone: Zone): EntryReport[] {
     let located: ts.CallExpression | undefined = copyCall;
     const locate = (node: ts.Node): void => {
       if (located !== undefined) return;
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === row.copier) located = node;
+      if (callsCopier(zone, node, row.copier)) located = node;
       else ts.forEachChild(node, locate);
     };
     locate(body);
