@@ -174,8 +174,9 @@ WeakRef, FinalizationRegistry, the Temporal types, Intl objects, DisposableStack
 AsyncDisposableStack, Array, String and RegExp-string iterators, iterator helpers, WebAssembly
 objects, private-field platform classes, and Node's `KeyObject` and `CryptoKey`. This narrows the
 claim to detectable kinds. Since HOST-INPUT-01 a host entry's request is copied at entry as plain data:
-an accessor, an inherited declared member, or a Proxy where a holder or list is declared, is refused before
-any of its code runs; a Proxy at a scalar or byte position reaches that member's existing decision
+an accessor, an inherited declared member, a Proxy where a holder or list is declared, or a Proxy prototype
+that a lookup reaches, is refused before any of its code runs; a Proxy at a scalar or byte position reaches
+that member's existing decision
 ([Host inputs](#host-inputs-host-input-01)). The Runtime's Outcome envelope and the SDK wrapper stay under
 the envelope rule, so an Outcome envelope accessor or Proxy can still run Runtime code in the Kernel between
 root captures. L-09 records the three parts. Each core byte root is copied once (a host request's by the
@@ -448,7 +449,10 @@ These are this in-process binding's choices where the architecture leaves the re
   accepted, idempotent and refused exits, and requires
   that no zone frame reaches one and that every result equals an unpoisoned run. Its scope is the
   paths those scenarios reach (every zone line but two defensive ones) and reads that run an
-  accessor; `in` and other built-in prototypes are outside it. `ambient-reads.test.ts` is a static
+  accessor; `in` and other built-in prototypes are outside it. A window is a call of a public method of
+  the coordinator: the entry copies made inside those calls run under poison, but the Effect facade's
+  entries and the tests' direct copier calls run outside every window (HOST-INPUT-01 review 02,
+  HI-R02-04). `ambient-reads.test.ts` is a static
   regression guard for accidental forms (an allowlisted syntax and a reasoned inventory of accesses),
   with known gaps (a member introduced through a partially declared or nested type assertion or
   predicate); it is not a proof.
@@ -819,7 +823,7 @@ type, its validation and the decision; it imports only Kernel modules, and no po
 
 **`attemptEffect(owner, key)`, in order.**
 1. The key is copied at entry (HOST-INPUT-01): a key that is not plain data answers `unknown_effect`, with
-   nothing run, read or recorded. There is no foreign point K. A stale owner presenting such a key therefore
+   no getter or trap run and nothing recorded. There is no foreign point K. A stale owner presenting such a key therefore
    answers `unknown_effect` where the base answered `stale_dispatcher`; for a plain key both fences keep
    their order.
 2. `stale_dispatcher` unless `owner` is the current dispatch owner.
@@ -842,7 +846,9 @@ attenuation it lists the accounts a request must name. `revisions` and `consent:
 attenuations only, and an attenuation needs at least one constraint. The facade snapshots a rule once
 (HOST-INPUT-01, design 01 §8.11), and `readPolicyRule` validates the snapshot, never the host object.
 Rules are read from own data members of a non-Proxy object; a declared member carried only by
-inheritance is `unsupported_form` at the member, and a Proxy prototype `unsupported_form` at `""`. At the
+inheritance is `unsupported_form` at the member. A Proxy prototype is `unsupported_form` at `""` only when
+the lookup of a declared member the rule does not own, optional ones included, reaches it: a rule that
+owns all eight members is read whatever its prototype, and the same rule without `consent` is refused. At the
 K2.2b base a rule inheriting only `accounts` read as unconstrained and installed an allow for any account;
 the snapshot refuses it (`PG-SHAPE.accounts-inherited`). A throw while the snapshot is taken still answers
 `unsupported_form` at `""`. Rules are kept as frozen copies, with lists of distinct identity text stored
@@ -995,7 +1001,8 @@ carry a brand only that module can claim. A copy holds plain data only:
 - a byte root (`authorityContext`, an input `payload`, the three recovery revision lists) is copied once
   into Kernel-owned bytes; it is parsed where it was before, so byte issues keep their order.
 
-**Refused shapes.** The first violation wins, by position:
+**Refused shapes.** The first violation wins, by position (observed at the shared reader by `C07-first-member`
+and `C07-first-argument`, and for the rule by its two order rows; not per entry):
 - a Proxy (`util.types.isProxy`, revoked and callable ones included) where a holder or a list is declared;
 - an accessor, own or reached;
 - a declared member carried only by inheritance;
@@ -1025,11 +1032,12 @@ unknown-destination refusal of ingress.
 The Runtime's Outcome envelope keeps its own capture rules. `dispatch`'s `DispatchOptions` is copied;
 `CoordinatorOptions`, the Driver, the clock, ports and configuration keep correction DEC-8's rule.
 
-**No catch-all.** The copy has no `try`. A descriptor query that throws escapes every entry except
-`addPolicyRule` before any state is read, so the fault sweep sees "threw: no-call state". The policy-rule
-snapshot alone keeps a contained failure: `unsupported_form` at `""`. A module namespace whose exported
-binding is still uninitialized shows both: `inspect` throws its `ReferenceError`, and `addPolicyRule`
-answers `unsupported_form` at `""` (`R2-inspect-tdz`, `R2-rule-tdz`).
+**No catch-all.** Only the policy-rule snapshot has a `try`. A descriptor query that throws escapes the
+other entries before any state is read. `inspect` shows it: a module namespace whose exported binding is
+still uninitialized throws its `ReferenceError` (`R2-inspect-tdz`). The other entries share it by structure,
+since R2 makes the copy their first statement, outside any `try`. The snapshot alone keeps a contained
+failure: for the same namespace `addPolicyRule` answers `unsupported_form` at `""` (`R2-rule-tdz`). Such an
+object is outside the guarantee (017 L-60).
 
 **Static rules.** `checkEntryCopies` in `zone-analysis.ts` (run by `host-input-guard.test.ts`) holds these
 rules over the entry table of `host-input-entries.ts`:
@@ -1052,9 +1060,20 @@ choice 01's actor types and round 2's input-namespace and module-namespace rows)
 admission rows above, where the inherited-`accounts` rule is `PG-SHAPE.accounts-inherited`; four
 fault-sweep scenarios, each covering one swept control's copy-refusal exit, declared `copyRefused` with
 its exact reason. `host-input-schema.test.ts` tests every shape-bearing entry at every schema position,
-nested ones included, with the complete first answer, no host, clock, Driver, port or adapter call and
-unchanged views; the registry case `host-input.wrong-channel` changes each entry's refusal answer and is
-killed by that entry's test. `host-input-reads.test.ts` pins the copy's descriptor queries. The old→new map
+nested ones included, at one ordinary state. Each case compares the complete first answer and the copier's
+own refusal, and requires that no getter, setter or Proxy trap of the input ran; that no method of the
+Driver, clock, contract port or adapter was called (each fake is typechecked against its full interface;
+member lookups are not counted); and that the views of both Executions, the visible list, the pending
+timers and Effects and both scopes' policy are unchanged and the claimed dispatch owner is still current.
+After the cases the next claim takes the next epoch. A refused `submitOutcome` caller leaves every
+`OutcomeEnvelope` member unread. Its twins (an all-own holder over a Proxy prototype, a dense list over one)
+are answered exactly as the plain input. Two binding tests reject a schema that differs from its copier,
+for the full plain input, in parameter names, in members at any depth or in a position's kind (scalar,
+list, byte root or nested record); they do not compare optional against required actor lists, a record's
+gate or member order. Two registry cases are killed by these tests: `host-input.wrong-channel` changes
+each entry's refusal answer, and `host-input.claim-controls` makes each of those observations false in
+turn ([design 03](work/HOST-INPUT-01/design-03.md) §2). `host-input-reads.test.ts` pins the copy's
+descriptor queries. The old→new map
 of every changed test is `packages/kernel/tests/host-input-map.json`; its `choice01` inventory lists each
 observable change of owner choice 01 with its base answer and the row or test that pins it. Two ablations,
 ABL-B15 and ABL-B16, are retired as equivalent, because each moved a read that is now a read of the copy;

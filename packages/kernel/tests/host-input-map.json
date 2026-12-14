@@ -475,9 +475,9 @@
       "entries": [
         {
           "old": "-",
-          "new": "per-entry tests generated from COPY_SCHEMAS, nested positions included: each forbidden shape at every position answers in the entry's channel with the copier's path and shape, no host, clock, Driver, port or adapter call and unchanged views; positional twins on fresh states; the schema bound to the copiers' member trees and to the entry table",
+          "new": "per-entry tests generated from COPY_SCHEMAS, nested positions included: each forbidden shape at every position answers in the entry's channel with the copier's path and shape; no getter, setter or Proxy trap of the input runs; no method of the Driver, clock, contract port or adapter is called (each fake typechecked against its full interface); the views and the claimed dispatch owner's currency are unchanged, and the next claim takes the next epoch; submitOutcome's envelope covers every OutcomeEnvelope member. Positional twins on fresh states, the all-own and dense ones answered as the plain input. The schema bound to the entry table and to the copies' member trees with each leaf's kind",
           "kind": "shape",
-          "ref": "design 02 §3 (HI-R01-04)"
+          "ref": "design 02 §3 (HI-R01-04); design 03 §2 (HI-R02-02, -03, -05)"
         }
       ]
     },
@@ -807,6 +807,12 @@
           "new": "new target-set case host-input.wrong-channel over host-input-schema.test.ts: 17 mutants, one per entry with a refusal channel, each changing that entry's copy-refusal answer to another answer of the entry and expecting that entry's generated test",
           "kind": "new",
           "ref": "design 02 §3 (review 01 HI-R01-04)"
+        },
+        {
+          "old": "-",
+          "new": "new target-set case host-input.claim-controls over host-input-schema.test.ts: 19 mutants, the controls of design 03's claim table (port and Driver calls, envelope reads, a dispatch claim, a recorded change, list kinds, schema drift, refused and accepted shapes), each expecting the schema tests it must fail",
+          "kind": "new",
+          "ref": "design 03 §2 (review 02 HI-R02-02, -03, -05)"
         }
       ]
     },
@@ -818,6 +824,12 @@
           "new": "negative category and family host-input-wrong-channel, holding the one new registry case",
           "kind": "fixture",
           "ref": "design 02 §3"
+        },
+        {
+          "old": "-",
+          "new": "negative category and family host-input-claim-controls, holding round 3's registry case",
+          "kind": "fixture",
+          "ref": "design 03 §2"
         }
       ]
     },

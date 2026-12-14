@@ -769,9 +769,11 @@ const ruleList = (state: Reading, holder: object, captured: OwnCapture, name: st
 /**
  * The facade's one snapshot of a policy rule: today's form check and own-key walk, which keeps the one
  * descriptor it queries per own key, then each declared member in declaration order, with presence kept: an
- * own member from that capture, an absent one by walking the prototypes (design 02 §1). An inherited declared member is
- * `unsupported_form` at the member, and a Proxy prototype `unsupported_form` at `""`. Lists are captured as
- * element copies or as "not a list"; `readPolicyRule` then answers every content code at its existing point.
+ * own member from that capture, an absent one by walking the prototypes (design 02 §1). An inherited declared
+ * member is `unsupported_form` at the member. A Proxy prototype is `unsupported_form` at `""` only when the
+ * walk for a declared member the rule does not own, optional ones included, reaches it; a rule owning all
+ * eight members is read whatever its prototype. Lists are captured as element copies or as "not a list";
+ * `readPolicyRule` then answers every content code at its existing point.
  * A throw while snapshotting is `unsupported_form` at `""`, as the reader's contained failure was.
  */
 export const copyRuleEntry = (rule: unknown): RuleCopyRefusal | { readonly ok: true; readonly given: CopiedPolicyRule } => {
@@ -876,10 +878,11 @@ const keyMembers = (): RecordMemberSchema[] => [field("executionId", "scalar"), 
 
 /**
  * Each copier's parameters and what it reads at every position, nested ones included (design 02 §3). The
- * copiers above are written out by hand; `host-input-schema.test.ts` binds this table to them both ways: the
- * copy of a full plain input has exactly this member tree, and every declared position is refused at its
- * path. A member added to a copier fails the first check until it is declared here, and the test then
- * generates its cases.
+ * copiers above are written out by hand; `host-input-schema.test.ts` binds this table to them for the full
+ * plain input: the copy has exactly this member tree, at every depth, with each leaf's kind (scalar, list,
+ * byte root or nested record), and every declared position is refused at its path. A member added to a
+ * copier fails the first check until it is declared here, and the test then generates its cases. The
+ * binding does not compare optional against required actor lists, a record's gate or member order.
  */
 export const COPY_SCHEMAS: Readonly<Record<string, readonly ParameterSchema[]>> = PrimordialObjectFreeze({
   copyCallerEntry: freezeList([actorParameter("caller")]),

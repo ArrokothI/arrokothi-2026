@@ -221,7 +221,10 @@ other observation of an object or function, at every depth. The test refuses it 
 or handler, and also when it is revoked or callable, and no trap runs. Accessors are refused from
 their descriptors without being called. This is a claim about capturing a boundary value, not about
 the whole call into the Kernel. A host entry's request is [copied at entry](#in-process-value-capture)
-as plain data, so an accessor or a Proxy there is refused and runs nothing. The Runtime's Outcome
+as plain data: an accessor, a field carried only through inheritance, a Proxy where the request, a nested
+record or a list is expected, and a Proxy prototype reached while looking up a field the request does not
+own are refused and run nothing. A Proxy where a single value or a byte root is expected is not refused
+there: it reaches that field's existing check. The Runtime's Outcome
 envelope, and the wrapper's envelopes, are read under their own envelope rule, which lets an own accessor
 or a Proxy envelope run code between root captures. Moving value roots to bytes does not remove that code
 from envelope observation (L-09).
