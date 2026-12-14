@@ -174,7 +174,8 @@ WeakRef, FinalizationRegistry, the Temporal types, Intl objects, DisposableStack
 AsyncDisposableStack, Array, String and RegExp-string iterators, iterator helpers, WebAssembly
 objects, private-field platform classes, and Node's `KeyObject` and `CryptoKey`. This narrows the
 claim to detectable kinds. Since HOST-INPUT-01 a host entry's request is copied at entry as plain data:
-an accessor, an inherited member or a Proxy in it is refused before any of its code runs
+an accessor, an inherited declared member, or a Proxy where a holder or list is declared, is refused before
+any of its code runs; a Proxy at a scalar or byte position reaches that member's existing decision
 ([Host inputs](#host-inputs-host-input-01)). The Runtime's Outcome envelope and the SDK wrapper stay under
 the envelope rule, so an Outcome envelope accessor or Proxy can still run Runtime code in the Kernel between
 root captures. L-09 records the three parts. Each core byte root is copied once (a host request's by the
@@ -936,10 +937,13 @@ which count separately. Use the largest sizes reached during the call.
 - D active contract-check guard frames across the coordinator, including other Executions.
 - R rules in the scope with at most a accounts and v revisions per rule, including the proposed
   list sizes when adding. K counts own keys enumerated on a supplied rule, even if malformed.
-- S counts the entry copy of the caller (declared members times prototype depth, plus list lengths) and
-  the caller visibility and power entries scanned.
-- P counts the entry copy of a key or a rule: declared members times prototype depth, plus list lengths
-  (HOST-INPUT-01). A key or rule can now carry a prototype chain of any depth at fixed other sizes.
+- S counts the entry copy of the caller or approver and the caller visibility and power entries scanned.
+  A copy's cost is its descriptor queries: one per declared member of each holder it reaches, plus one
+  per prototype walked for a member that is not owned; one `length` and one query per element of each
+  list; for a rule, one per own key (HOST-INPUT-01).
+- P counts the same copy cost for every other copied argument: a key, a request or a rule. A key,
+  request or rule can carry a prototype chain of any depth at fixed other sizes, so an entry that copies
+  one has a P term. `host-input-reads.test.ts` pins these counts at depths 0, 1 and 32.
 - L is at least one and covers the longest text examined or built in UTF-16 code units, including
   supplied keys, diagnostics before rejection, rules, contract text, packed guard keys and derived IDs.
   A trusted namespace has no semantic length cap. Engine allocation limits still apply.
@@ -954,7 +958,7 @@ the cited IDs. Reading a port answer includes validating up to eight issues, eac
 | Entry | Kernel work |
 |---|---|
 | `attemptEffect` | O(P + H + (1 + N + A + F + W + C + D + R·(1 + a + v) + R²)·L) |
-| `decideConsent`, `withdrawEffect` | O(H + (1 + S + N + A + F + W + C)·L) |
+| `decideConsent`, `withdrawEffect` | O(P + H + (1 + S + N + A + F + W + C)·L) |
 | `pendingEffects` | O(1) plus O(H + (1 + N·(1 + A + F + W))·L) per Execution, including listing and lookup |
 | `inspectEffects` | O(H + (1 + S + N + B + A + F + W + C)·L) |
 | `addPolicyRule` | O(P + (1 + K + a² + v² + R·(1 + a + v))·L) |
@@ -980,18 +984,32 @@ executed-set guard. The fault sweep adds eleven K2.2b scenarios, judged by their
 each host parameter, once, to a copier in `packages/kernel/src/host-input.ts` as its first statement, and
 returns the copier's refusal as its second. Private code then reads only the frozen copies, whose types
 carry a brand only that module can claim. A copy holds plain data only:
-- own data members, copied depth-first in declaration order, arguments left to right;
+- own data members, copied depth-first in declaration order, arguments left to right. An own descriptor
+  ends a member's lookup; only a member that is not owned walks the prototype chain;
 - caller and approver lists (`scopes`, `controlScopes`, `cancelScopes`, `approveScopes`) as non-Proxy
-  arrays of own data string elements; `namespace` must be a string (owner choice 01, option (c));
+  arrays of own data string elements; `namespace` must be a string (owner choice 01, option (c)). These
+  text and list type rules are the actors' only; request members keep their content validators. A dense
+  list reads its `length` once and its elements by index, and never walks its prototype;
 - a scalar position keeps a primitive; an object or a function there becomes a frozen marker that names
   what it was, without reading it (`host-marker.ts`), so a later diagnostic still says what the host passed;
 - a byte root (`authorityContext`, an input `payload`, the three recovery revision lists) is copied once
   into Kernel-owned bytes; it is parsed where it was before, so byte issues keep their order.
 
-**Refused shapes.** The first violation wins: a Proxy (`util.types.isProxy`, revoked and callable ones
-included), a holder whose prototype is a Proxy, an accessor, a declared member carried only by
-inheritance, a list with a hole, a non-string where text is declared and a non-list where a list is. No
-getter, setter or trap runs. Answers, each recording nothing:
+**Refused shapes.** The first violation wins, by position:
+- a Proxy (`util.types.isProxy`, revoked and callable ones included) where a holder or a list is declared;
+- an accessor, own or reached;
+- a declared member carried only by inheritance;
+- a Proxy prototype, only when a lookup reaches it, that is when a declared member is not owned;
+- a list with a hole;
+- for an actor, a non-string `namespace` or a non-list where a list is declared.
+
+What is accepted at the same positions: an all-own holder over a Proxy prototype, and a dense list over
+one (`C01-caller-proxy-prototype-all-own`, `C01-dense-proxy-prototype-list`). A Proxy at a scalar position
+becomes a marker and reaches that member's existing content decision (`C07-diagnostic-proxy`: a valid
+report with a Proxy diagnostic enters its hold). A Proxy at a byte root is a byte issue in that root's
+existing place (`C02-payload-proxy`, `C02-authority-proxy`). No getter, setter or trap runs.
+`host-input-schema.test.ts` generates these positions from each copier's schema (`COPY_SCHEMAS`).
+Answers, each recording nothing:
 - an entry that returns a result: `malformed_value`, reason `host input <path> <shape>; the Kernel accepts
   plain data only`, position 0, no Execution ID. The path starts at the parameter's name (`caller`,
   `approver`, `request`, `report`, `options`);
@@ -1004,12 +1022,14 @@ An absent request (`null` or `undefined`) is not a shape. It keeps its base answ
 unknown-destination refusal of ingress.
 
 **What is not copied.** Kernel capabilities (`SubmissionGrant`, `DispatchOwner`) are compared by identity.
-The Runtime's Outcome envelope keeps its own capture rules. Options, the Driver, the clock, ports and
-configuration keep correction DEC-8's rule.
+The Runtime's Outcome envelope keeps its own capture rules. `dispatch`'s `DispatchOptions` is copied;
+`CoordinatorOptions`, the Driver, the clock, ports and configuration keep correction DEC-8's rule.
 
-**No catch-all.** The copy has no `try`. A descriptor query that throws escapes the entry before any state is
-read, so the fault sweep sees "threw: no-call state". The policy-rule snapshot alone keeps a contained
-failure: `unsupported_form` at `""`.
+**No catch-all.** The copy has no `try`. A descriptor query that throws escapes every entry except
+`addPolicyRule` before any state is read, so the fault sweep sees "threw: no-call state". The policy-rule
+snapshot alone keeps a contained failure: `unsupported_form` at `""`. A module namespace whose exported
+binding is still uninitialized shows both: `inspect` throws its `ReferenceError`, and `addPolicyRule`
+answers `unsupported_form` at `""` (`R2-inspect-tdz`, `R2-rule-tdz`).
 
 **Static rules.** `checkEntryCopies` in `zone-analysis.ts` (run by `host-input-guard.test.ts`) holds these
 rules over the entry table of `host-input-entries.ts`:
@@ -1021,15 +1041,22 @@ rules over the entry table of `host-input-entries.ts`:
 - R4: outside `host-input.ts` there is no assertion to a copied type and no spread of a copied value.
 - R5: only `effect-mode.ts` calls `effectModeAccess()`.
 
-The claim covers only the declared entries and types (017 L-11). Must-fail fixtures MF-1a to MF-8 show
-that the rules fire. `types/host-input-copies.ts` declares a brandless twin of every copied
+The claim covers only the declared entries and types (017 L-11). A copier call counts only when its
+callee resolves, through an import alias, to that copier exported by `host-input.ts`. Must-fail fixtures
+MF-1a to MF-9 show that the rules fire; MF-9a, the copier called first under an import alias, fires none. `types/host-input-copies.ts` declares a brandless twin of every copied
 type, and the guard deletes the brand to show that each twin is refused by the brand alone.
 `host-input-entries.test.ts` compares the table with the runtime surface by reflection.
 
-**Evidence.** `host-input-cases.json` (70 rows: the HI-3 shapes, the design-check counterexamples and the
-inherited-`accounts` rule) and its runner, the admission rows above, and four fault-sweep scenarios. Each
-scenario covers one swept control's copy-refusal exit, declared `copyRefused` with its exact reason. The
-old→new map of every changed test is `packages/kernel/tests/host-input-map.json`. Two ablations,
+**Evidence.** `host-input-cases.json` (73 rows: the HI-3 shapes, the design-check counterexamples, owner
+choice 01's actor types and round 2's input-namespace and module-namespace rows) and its runner; the
+admission rows above, where the inherited-`accounts` rule is `PG-SHAPE.accounts-inherited`; four
+fault-sweep scenarios, each covering one swept control's copy-refusal exit, declared `copyRefused` with
+its exact reason. `host-input-schema.test.ts` tests every shape-bearing entry at every schema position,
+nested ones included, with the complete first answer, no host, clock, Driver, port or adapter call and
+unchanged views; the registry case `host-input.wrong-channel` changes each entry's refusal answer and is
+killed by that entry's test. `host-input-reads.test.ts` pins the copy's descriptor queries. The old→new map
+of every changed test is `packages/kernel/tests/host-input-map.json`; its `choice01` inventory lists each
+observable change of owner choice 01 with its base answer and the row or test that pins it. Two ablations,
 ABL-B15 and ABL-B16, are retired as equivalent, because each moved a read that is now a read of the copy;
 R1 fixtures MF-1e and MF-1b catch them. Limits: [017](017-known-limitations.md) (interceptor-backed
 objects, the caller handle, callbacks that run host code, and L-09).

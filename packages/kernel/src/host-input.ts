@@ -5,9 +5,12 @@
  * Every public entry of `ExecutionCoordinator` and of the Effect-mode facade passes each host parameter,
  * once, to one copier here as its first statement, and returns the copier's refusal as its second. Private
  * code then reads only the frozen, branded copies this module returns. A copy accepts plain data only:
- * own data members, and for caller lists non-Proxy arrays of own data string elements. It refuses an
- * accessor, an inherited declared member, a Proxy and a holder whose prototype is a Proxy, without
- * running a getter or a trap and without recording anything.
+ * own data members, and for caller lists non-Proxy arrays of own data string elements. Refusals are by
+ * position: an accessor, an inherited declared member, a Proxy where a holder or a list is declared, and a
+ * Proxy prototype a lookup reaches (only a member that is not owned walks the chain) are refused, without
+ * running a getter or a trap and without recording anything. A Proxy at a scalar position becomes a marker,
+ * and one at a byte root a byte issue, each answered where that member was answered before. The text and
+ * list type rules are the actors' (owner choice 01). `COPY_SCHEMAS` declares what each copier reads.
  *
  * The reader uses only load-time references: `Object.getOwnPropertyDescriptor`, `Object.getPrototypeOf`,
  * `util.types.isProxy`, `Array.isArray`, `Object.freeze`, the markers of `host-marker.ts` (built with
@@ -17,9 +20,9 @@
  *
  * The limit (017): an interceptor-backed object, such as a `vm` context global over a Proxy sandbox or a
  * native-addon object, is not a Proxy to `util.types.isProxy`, and its descriptor query can run code; an
- * exceptional descriptor query (a module namespace binding in its temporal dead zone) throws out of the
- * entry before any state is read. Both are outside the guarantee. The policy-rule snapshot alone keeps a
- * contained failure, as `readPolicyRule` did before it.
+ * exceptional descriptor query (a module namespace binding in its temporal dead zone) throws out of every
+ * entry but one before any state is read. Both are outside the guarantee. The policy-rule snapshot alone
+ * keeps a contained failure, `unsupported_form` at `""`, as `readPolicyRule` did before it.
  *
  * Kernel capabilities (`SubmissionGrant`, `DispatchOwner`) and the Runtime's Outcome envelope are not host
  * inputs of this packet: the Kernel compares capabilities by identity, and the envelope keeps its own

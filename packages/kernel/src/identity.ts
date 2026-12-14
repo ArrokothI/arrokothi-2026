@@ -31,7 +31,9 @@
  *
  * HOST-INPUT-01: every entry copies the caller once, before anything else, and accepts plain data only
  * (`host-input.ts`). Each member must be an own data property; an accessor, an inherited member, a Proxy
- * or a Proxy prototype is refused without running it. Under owner choice 01 the types are checked too:
+ * caller or list, or a Proxy prototype reached while looking up a member the caller does not own, is
+ * refused without running it (a caller owning every member is accepted over any prototype, and a dense
+ * list over one). Under owner choice 01 the types are checked too:
  * `namespace` must be a string and `scopes` a list of strings, and each optional list, when present, a
  * list of strings, at every entry whether or not it uses that power. Present means owned: an own
  * `cancelScopes: undefined` is refused, although TypeScript allows that spelling here because the
