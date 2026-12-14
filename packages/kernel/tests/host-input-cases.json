@@ -2,7 +2,7 @@
   "version": 1,
   "packet": "HOST-INPUT-01",
   "design": "docs/development/work/HOST-INPUT-01/design-01.md as amended at 68e4593d for owner choice 01 and design check 01 (HI01-CHK-01 to -10)",
-  "written": "Committed before the runner and before any product change. Rows marked 'unchanged from base' were observed on the base; every other observation is predicted from the amended design.",
+  "written": "Committed before the runner and before any product change. Rows marked 'unchanged from base' were observed on the base; every other observation is predicted from the amended design. Rows R2-* were added for round 2 (design 02) before their runners, at the commit that also adds host-input-reads.json.",
   "fixtures": {
     "F0": "as admission-cases.json F0: the Effect-mode kit coordinator; Execution E (tenant-a) created by author, first exchange dispatched, Outcome accepted at 3 proposing p0; rule allow-report (version 1); E is READY, has no refusal, and the next acceptance position is 4",
     "F1": "F0 plus rule needs-consent (version 2)",
@@ -513,6 +513,27 @@
       "call": "inspect({namespace \"\\ud800\", scopes [tenant-a, tenant-a], controlScopes [], cancelScopes []}, E)",
       "expect": "only types are checked: lone surrogates, duplicates and empty lists are accepted",
       "observation": "ans=accepted:READY; reads=0; state=same; next=4"
+    },
+    "R2-input-ns-number": {
+      "criterion": "HI-R01-05",
+      "setup": "F0",
+      "call": "submitInput(<author with namespace 8>, {destination E, requestKey x, kind application.note, payload bytes of {probe: x}})",
+      "expect": "refused at entry by the type rule (owner choice 01); base: threw TypeError, as createExecution did (C07-ns-create-number)",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is not a string; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "R2-rule-tdz": {
+      "criterion": "HI-R01-03",
+      "setup": "F0",
+      "call": "addPolicyRule(<a module namespace object whose exported namespace binding is not yet initialized>)",
+      "expect": "the own-key pass's descriptor query throws ReferenceError; the snapshot's catch answers unsupported_form at \"\"; nothing changes",
+      "observation": "ans=refused unsupported_form @ ver=1; reads=0"
+    },
+    "R2-inspect-tdz": {
+      "criterion": "HI-R01-03",
+      "setup": "F0",
+      "call": "inspect(<the same module namespace object>, E)",
+      "expect": "the caller copy has no catch: the ReferenceError escapes the entry before any state is read (017 L-60)",
+      "observation": "ans=threw:ReferenceError[namespace is not defined]; next=4"
     }
   }
 }

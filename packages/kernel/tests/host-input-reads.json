@@ -1,0 +1,427 @@
+{
+  "version": 1,
+  "packet": "HOST-INPUT-01",
+  "design": "docs/development/work/HOST-INPUT-01/design-02.md §1 and §2 (owner choice 05 decision 1; review 01 HI-R01-01 and HI-R01-02)",
+  "written": "Committed before host-input-reads.test.ts and before the copier change. Every count is predicted from design 02; review 01's own counts are noted where they differ.",
+  "fixtures": {
+    "K": "the Effect-mode kit coordinator with no rules and no dispatch claim",
+    "F0": "as host-input-cases.json F0",
+    "F1": "as host-input-cases.json F1",
+    "O1": "F0's dispatch owner",
+    "chain(d)": "an empty object with d empty objects between it and Object.prototype, each made by Object.create; every one of them is tracked under the label chain",
+    "callerChain(d)": "own namespace app-a and scopes [tenant-a] (the list untracked), over d empty prototypes as in chain(d); all tracked under chain"
+  },
+  "grammar": {
+    "counts": "per tracked label, the Object.getOwnPropertyDescriptor calls on those objects by property key, and Reflect.ownKeys calls as ownKeys; omitted keys are zero, and an empty map means no call. Counting wraps the two intrinsics before the Kernel loads, so it counts what the copier's load-time references do, whatever their spelling",
+    "answer": "accepted changed v=<version> | refused <code> @<path> for addPolicyRule and removePolicyRule; refused:<classification> for a Result refusal; accepted:<state> for inspect; accepted for inspectEffects; approve@<position>; a bare attempt reason; threw:<constructor>[<message>]",
+    "reads": "every row also requires zero getter, setter and trap calls"
+  },
+  "rows": {
+    "R01-rule-eight-fields": {
+      "criterion": "HI-R01-01",
+      "setup": "K",
+      "call": "addPolicyRule(rule: an attenuation with all eight members, accounts [one, two], revisions [2], consent required)",
+      "answer": "accepted changed v=1",
+      "counts": {
+        "rule": {
+          "ownKeys": 1,
+          "ruleId": 1,
+          "contract": 1,
+          "scope": 1,
+          "kind": 1,
+          "operation": 1,
+          "accounts": 1,
+          "revisions": 1,
+          "consent": 1
+        },
+        "accounts": {
+          "length": 1,
+          "0": 1,
+          "1": 1
+        },
+        "revisions": {
+          "length": 1,
+          "0": 1
+        }
+      },
+      "expect": "one ownKeys and one descriptor per own member; one length and one descriptor per element of each list (review 01 counted two per member and three length reads for two accounts)"
+    },
+    "R01-rule-absent-over-prototype": {
+      "criterion": "HI-R01-01",
+      "setup": "K",
+      "call": "addPolicyRule(rule: own ruleId, contract, scope, kind allow, operation; its prototype mid, an empty object whose prototype is Object.prototype)",
+      "answer": "accepted changed v=1",
+      "counts": {
+        "rule": {
+          "ownKeys": 1,
+          "ruleId": 1,
+          "contract": 1,
+          "scope": 1,
+          "kind": 1,
+          "operation": 1
+        },
+        "mid": {
+          "accounts": 1,
+          "revisions": 1,
+          "consent": 1
+        }
+      },
+      "expect": "an absent member is not asked of the holder again: ownKeys settled it; the walk asks each prototype once"
+    },
+    "R01-rule-accessor-before-unknown": {
+      "criterion": "HI-R01-01",
+      "setup": "K",
+      "call": "addPolicyRule(rule: own ruleId, contract, scope, then kind a counting getter, operation, then priority 1)",
+      "answer": "refused accessor_member @kind",
+      "counts": {
+        "rule": {
+          "ownKeys": 1,
+          "ruleId": 1,
+          "contract": 1,
+          "scope": 1,
+          "kind": 1
+        }
+      },
+      "expect": "own-key order decides between an accessor and an unknown member; the getter never runs"
+    },
+    "R01-rule-unknown-before-accessor": {
+      "criterion": "HI-R01-01",
+      "setup": "K",
+      "call": "addPolicyRule(rule: own priority 1 first, then ruleId, contract, scope, kind a counting getter, operation)",
+      "answer": "refused unknown_member @priority",
+      "counts": {
+        "rule": {
+          "ownKeys": 1,
+          "priority": 1
+        }
+      },
+      "expect": "the first own key answers"
+    },
+    "R01-rule-inherited-before-content": {
+      "criterion": "HI-R01-01",
+      "setup": "K",
+      "call": "addPolicyRule(rule: own ruleId, contract, scope, kind grant, operation; its prototype mid {accounts [a]})",
+      "answer": "refused unsupported_form @accounts",
+      "counts": {
+        "rule": {
+          "ownKeys": 1,
+          "ruleId": 1,
+          "contract": 1,
+          "scope": 1,
+          "kind": 1,
+          "operation": 1
+        },
+        "mid": {
+          "accounts": 1
+        }
+      },
+      "expect": "an inherited declared member is refused before readPolicyRule's content codes (invalid_kind)"
+    },
+    "R01-caller-lists": {
+      "criterion": "HI-R01-01",
+      "setup": "F0",
+      "call": "inspect(caller: {namespace app-a, scopes [tenant-a], controlScopes [tenant-a], cancelScopes [tenant-a, tenant-b]}, E)",
+      "answer": "accepted:READY",
+      "counts": {
+        "caller": {
+          "namespace": 1,
+          "scopes": 1,
+          "controlScopes": 1,
+          "cancelScopes": 1
+        },
+        "scopes": {
+          "length": 1,
+          "0": 1
+        },
+        "controlScopes": {
+          "length": 1,
+          "0": 1
+        },
+        "cancelScopes": {
+          "length": 1,
+          "0": 1,
+          "1": 1
+        }
+      },
+      "expect": "one descriptor per declared caller member; one length per list (review 01 counted two for one scope)"
+    },
+    "R01-approver-lists": {
+      "criterion": "HI-R01-01",
+      "setup": "F1",
+      "call": "decideConsent(approver: author's members plus approveScopes [tenant-a], {p0, kit contract, approve})",
+      "answer": "approve@4",
+      "counts": {
+        "approver": {
+          "namespace": 1,
+          "scopes": 1,
+          "controlScopes": 1,
+          "cancelScopes": 1,
+          "approveScopes": 1
+        },
+        "approveScopes": {
+          "length": 1,
+          "0": 1
+        }
+      }
+    },
+    "R01-caller-absent-over-prototype": {
+      "criterion": "HI-R01-01",
+      "setup": "F0",
+      "call": "inspect(caller: own namespace app-a and scopes [tenant-a]; its prototype mid, an empty object, E)",
+      "answer": "accepted:READY",
+      "counts": {
+        "caller": {
+          "namespace": 1,
+          "scopes": 1,
+          "controlScopes": 1,
+          "cancelScopes": 1
+        },
+        "mid": {
+          "controlScopes": 1,
+          "cancelScopes": 1
+        }
+      },
+      "expect": "the actor path asks the holder once per member, then each prototype once per absent member"
+    },
+    "R02-withdraw-key-depth-0": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "withdrawEffect(author, chain(0))",
+      "answer": "refused:unknown_destination",
+      "counts": {
+        "chain": {
+          "executionId": 1,
+          "effectId": 1
+        }
+      },
+      "expect": "P for the key: 2 members x (1 + depth)"
+    },
+    "R02-consent-request-depth-0": {
+      "criterion": "HI-R01-02",
+      "setup": "F1",
+      "call": "decideConsent(approver, chain(0))",
+      "answer": "refused:unknown_destination",
+      "counts": {
+        "chain": {
+          "executionId": 1,
+          "effectId": 1,
+          "contract": 1,
+          "decision": 1
+        }
+      },
+      "expect": "P for the request: 4 members x (1 + depth)"
+    },
+    "R02-attempt-key-depth-0": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "attemptEffect(O1, chain(0))",
+      "answer": "unknown_effect",
+      "counts": {
+        "chain": {
+          "executionId": 1,
+          "effectId": 1
+        }
+      },
+      "expect": "P for the key: 2 members x (1 + depth)"
+    },
+    "R02-rule-depth-0": {
+      "criterion": "HI-R01-02",
+      "setup": "K",
+      "call": "addPolicyRule(chain(0))",
+      "answer": "refused missing_member @ruleId",
+      "counts": {
+        "chain": {
+          "ownKeys": 1
+        }
+      },
+      "expect": "P for the rule: K = 0 own keys, then 8 members x depth (the holder is not asked again)"
+    },
+    "R02-inspect-effects-caller-depth-0": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "inspectEffects(callerChain(0), E)",
+      "answer": "accepted",
+      "counts": {
+        "chain": {
+          "namespace": 1,
+          "scopes": 1,
+          "controlScopes": 1,
+          "cancelScopes": 1
+        }
+      },
+      "expect": "S for the caller: 4 members, the two absent lists x (1 + depth)"
+    },
+    "R02-withdraw-key-depth-1": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "withdrawEffect(author, chain(1))",
+      "answer": "refused:unknown_destination",
+      "counts": {
+        "chain": {
+          "executionId": 2,
+          "effectId": 2
+        }
+      },
+      "expect": "P for the key: 2 members x (1 + depth)"
+    },
+    "R02-consent-request-depth-1": {
+      "criterion": "HI-R01-02",
+      "setup": "F1",
+      "call": "decideConsent(approver, chain(1))",
+      "answer": "refused:unknown_destination",
+      "counts": {
+        "chain": {
+          "executionId": 2,
+          "effectId": 2,
+          "contract": 2,
+          "decision": 2
+        }
+      },
+      "expect": "P for the request: 4 members x (1 + depth)"
+    },
+    "R02-attempt-key-depth-1": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "attemptEffect(O1, chain(1))",
+      "answer": "unknown_effect",
+      "counts": {
+        "chain": {
+          "executionId": 2,
+          "effectId": 2
+        }
+      },
+      "expect": "P for the key: 2 members x (1 + depth)"
+    },
+    "R02-rule-depth-1": {
+      "criterion": "HI-R01-02",
+      "setup": "K",
+      "call": "addPolicyRule(chain(1))",
+      "answer": "refused missing_member @ruleId",
+      "counts": {
+        "chain": {
+          "ownKeys": 1,
+          "ruleId": 1,
+          "contract": 1,
+          "scope": 1,
+          "kind": 1,
+          "operation": 1,
+          "accounts": 1,
+          "revisions": 1,
+          "consent": 1
+        }
+      },
+      "expect": "P for the rule: K = 0 own keys, then 8 members x depth (the holder is not asked again)"
+    },
+    "R02-inspect-effects-caller-depth-1": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "inspectEffects(callerChain(1), E)",
+      "answer": "accepted",
+      "counts": {
+        "chain": {
+          "namespace": 1,
+          "scopes": 1,
+          "controlScopes": 2,
+          "cancelScopes": 2
+        }
+      },
+      "expect": "S for the caller: 4 members, the two absent lists x (1 + depth)"
+    },
+    "R02-withdraw-key-depth-32": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "withdrawEffect(author, chain(32))",
+      "answer": "refused:unknown_destination",
+      "counts": {
+        "chain": {
+          "executionId": 33,
+          "effectId": 33
+        }
+      },
+      "expect": "P for the key: 2 members x (1 + depth)"
+    },
+    "R02-consent-request-depth-32": {
+      "criterion": "HI-R01-02",
+      "setup": "F1",
+      "call": "decideConsent(approver, chain(32))",
+      "answer": "refused:unknown_destination",
+      "counts": {
+        "chain": {
+          "executionId": 33,
+          "effectId": 33,
+          "contract": 33,
+          "decision": 33
+        }
+      },
+      "expect": "P for the request: 4 members x (1 + depth)"
+    },
+    "R02-attempt-key-depth-32": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "attemptEffect(O1, chain(32))",
+      "answer": "unknown_effect",
+      "counts": {
+        "chain": {
+          "executionId": 33,
+          "effectId": 33
+        }
+      },
+      "expect": "P for the key: 2 members x (1 + depth)"
+    },
+    "R02-rule-depth-32": {
+      "criterion": "HI-R01-02",
+      "setup": "K",
+      "call": "addPolicyRule(chain(32))",
+      "answer": "refused missing_member @ruleId",
+      "counts": {
+        "chain": {
+          "ownKeys": 1,
+          "ruleId": 32,
+          "contract": 32,
+          "scope": 32,
+          "kind": 32,
+          "operation": 32,
+          "accounts": 32,
+          "revisions": 32,
+          "consent": 32
+        }
+      },
+      "expect": "P for the rule: K = 0 own keys, then 8 members x depth (the holder is not asked again)"
+    },
+    "R02-inspect-effects-caller-depth-32": {
+      "criterion": "HI-R01-02",
+      "setup": "F0",
+      "call": "inspectEffects(callerChain(32), E)",
+      "answer": "accepted",
+      "counts": {
+        "chain": {
+          "namespace": 1,
+          "scopes": 1,
+          "controlScopes": 33,
+          "cancelScopes": 33
+        }
+      },
+      "expect": "S for the caller: 4 members, the two absent lists x (1 + depth)"
+    },
+    "R02-remove-scope-chain": {
+      "criterion": "HI-R01-02",
+      "setup": "K",
+      "call": "removePolicyRule(chain(32), \"r\")",
+      "answer": "refused invalid_text @scope",
+      "counts": {
+        "chain": {}
+      },
+      "expect": "a scalar copy asks nothing: constant cost"
+    },
+    "R02-inspect-policy-chain": {
+      "criterion": "HI-R01-02",
+      "setup": "K",
+      "call": "inspectPolicy(chain(32))",
+      "answer": "threw:RangeError[scope must be identity text]",
+      "counts": {
+        "chain": {}
+      },
+      "expect": "a scalar copy asks nothing: constant cost"
+    }
+  }
+}
