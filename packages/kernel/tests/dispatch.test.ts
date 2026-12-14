@@ -717,25 +717,25 @@ describe("K1.1-C5 ordinary redelivery is the same exchange", () => {
 
 describe("K11-R6-STATE-02 batch reservation is own data, not an ambient write", () => {
   /**
-   * The counterexample needs no boundary value at all.
+   * The historical K11-R6-STATE-02 witness installed an inherited setter at
+   * Array.prototype["0"] from a bound getter. Ordinary indexed assignment then
+   * called the setter without creating a batch element. Even a bound of one
+   * could reserve an empty batch despite an available Event.
    *
-   * `dispatch`'s `options` envelope is caller-owned state, and the `bound` getter runs inside the
-   * boundary call. A getter that returns a perfectly valid `1` and installs an inherited setter at
-   * `Array.prototype["0"]` leaves the selection loop's ordinary write with nowhere to land: the
-   * setter receives it, no element is created, `selected.length` stays at zero, and the Kernel
-   * accepts a dispatch intent whose reserved batch is empty while a queued Event was available
-   * under the bound it had just validated. That is a different defect from the round-5 shifting
-   * getter (which was fixed by observing the bound once) and it survives every captured-method
-   * hardening, because the defect is in `[[Set]]` rather than in which function performs it.
+   * HOST-INPUT-01 refuses that getter without running it. The tests retain
+   * the historical names to identify the witnesses. Each plain twin installs
+   * the pollution before dispatch and passes an own data bound. This keeps
+   * the selection loop exposed to the same inherited setter independently
+   * of the entry-copy refusal tested below.
    */
   const trappingOptions = (bound: number, indices: readonly string[], onInstall: (trap: InheritedIndexTrap) => void): DispatchOptions => {
-    // Installed at most once even if the envelope is read more than once. A correct implementation
-    // observes `bound` exactly once (K11-R4-DISP-01), but this fixture must not leave a stacked,
-    // partly-restorable accessor on `Array.prototype` when it is run against an implementation that
-    // does not — which is exactly what an ablation of that earlier fix produces.
-    // HOST-INPUT-01 (design 01 §4): a `bound` getter is now refused before it runs (the refusal row is
-    // "HOST-INPUT-01: a bound getter is refused before it runs" below). The plain twin installs when the
-    // case evaluates this argument, inside its `try` and immediately before entry.
+    // Install during argument evaluation inside the test's try block. Register
+    // the restoration handle before returning the plain options. The test
+    // restores the inherited indices even if the dispatch throws.
+    //
+    // The separate refusal case below checks that the accessor form of bound
+    // runs zero times. This helper exercises batch reservation after a
+    // successful options copy.
     const installed = trapInheritedIndices(indices);
     onInstall(installed);
     return { bound } as DispatchOptions;
@@ -844,13 +844,13 @@ describe("K11-R7-STATE-03 dispatch under inherited descriptor-field pollution", 
    * The review's witness is not another indexed `[[Set]]` problem. H9's `defineAt` calls the
    * captured `Object.defineProperty`, but the descriptor it passes is an ordinary object, so
    * `ToPropertyDescriptor` reads inherited `get`/`set` fields before the target's
-   * `[[DefineOwnProperty]]` runs. A valid `bound` getter installs that pollution and returns `1`;
-   * the batch selection then throws a raw ambient `TypeError` instead of producing the
-   * contract-defined dispatch decision.
+   * `[[DefineOwnProperty]]` runs. In the historical witness a bound getter installed
+   * the pollution and returned 1. Batch selection then threw a raw TypeError.
    *
-   * These cases treat that witness as one member of the class: every installation below returns an
-   * otherwise valid bound, and each asserts the whole observable result — one observation, the
-   * accepted batch, Driver delivery, inspection, and exact host restoration.
+   * As in the indexed-write tests, the names identify the original witnesses.
+   * The plain twins install the pollution before entry and count installations.
+   * They check the accepted batch, Driver delivery, inspection and restoration
+   * with an own data bound.
    */
   const descriptorTrappingOptions = (
     bound: number,

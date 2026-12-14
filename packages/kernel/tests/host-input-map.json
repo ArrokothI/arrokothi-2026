@@ -475,9 +475,9 @@
       "entries": [
         {
           "old": "-",
-          "new": "per-entry tests generated from COPY_SCHEMAS, nested positions included: each forbidden shape at every position answers in the entry's channel with the copier's path and shape; no getter, setter or Proxy trap of the input runs; no method of the Driver, clock, contract port or adapter is called (each fake typechecked against its full interface); the views and the claimed dispatch owner's currency are unchanged, and the next claim takes the next epoch; submitOutcome's envelope covers every OutcomeEnvelope member. Positional twins on fresh states, the all-own and dense ones answered as the plain input. The schema bound to the entry table and to the copies' member trees with each leaf's kind",
+          "new": "Generated entry answers, direct copy refusals except for policy list content cases, getter and trap counts, six method counters, views, owner and final epoch. Fresh-state comparisons for all-own holders and dense actor lists. Schema names against the entry table, enumerable own string-keyed records and kinds against the plain copy, including the outer byte-wrapper freeze.",
           "kind": "shape",
-          "ref": "design 02 §3 (HI-R01-04); design 03 §2 (HI-R02-02, -03, -05)"
+          "ref": "design 02 §3, design 03 §2 and design 04 (HI-R03-01, -04 to -06)"
         }
       ]
     },
@@ -816,9 +816,9 @@
         },
         {
           "old": "-",
-          "new": "new target-set case host-input.claim-controls over host-input-schema.test.ts: 19 mutants, the controls of design 03's claim table (port and Driver calls, envelope reads, a dispatch claim, a recorded change, list kinds, schema drift, refused and accepted shapes), each expecting the schema tests it must fail",
+          "new": "host-input.claim-controls targets host-input-schema.test.ts with 20 edits. The 19 round 3 controls include two Driver calls and two envelope fields. Round 4 adds HI-FR-01 for the outer byte-wrapper freeze.",
           "kind": "new",
-          "ref": "design 03 §2 (review 02 HI-R02-02, -03, -05)"
+          "ref": "design 03 §2 and design 04 (HI-R03-01)"
         }
       ]
     },

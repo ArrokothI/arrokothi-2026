@@ -267,10 +267,9 @@ import { eligible, selectWaitEndedBatch, type AcceptedWait } from "./waits.ts";
  * prototype methods with `list[list.length] = item`, on the reading that an index loop plus an
  * ordinary indexed write is an ambient-independent primitive. It is not. An indexed write into a
  * position the list does not own yet is `[[Set]]`, which walks the prototype chain, so an inherited
- * accessor at `Array.prototype["0"]` — installable from the very `options.bound` getter or payload
- * trap this boundary is observing — swallows the write and answers a later read from its own
- * getter. A captured `Array.prototype.push` performs the same `[[Set]]` and then raises `length`
- * anyway, so it is worse rather than better. Dispatch could accept a reserved batch the validated
+ * accessor at `Array.prototype["0"]` installed before dispatch can swallow the write and
+ * answer a later read from its own getter. A captured `Array.prototype.push` performs
+ * the same `[[Set]]` and then raises `length` anyway. Dispatch could reserve a batch the validated
  * bound did not name, ingress could return an accepted Event with nothing retained behind it, and a
  * freshly built view could describe something the Kernel never recorded.
  *
@@ -282,9 +281,8 @@ import { eligible, selectWaitEndedBatch, type AcceptedWait } from "./waits.ts";
  * zone outside `own-array.ts`, and `boundary.test.ts` enforces the last two over the zone's
  * executable text. (Object *spread* of plain Kernel records copies own data with
  * `CreateDataPropertyOrThrow` rather than `[[Set]]`, and consults no iterator, so it is kept;
- * array literals are own data at construction for the same reason; Driver-supplied values and the
- * host-authenticated caller are trusted inputs, not caller observations, and are documented where
- * used. Delivery reporting creates no Promise and consults no Promise machinery.)
+ * array literals are own data at construction for the same reason. Delivery reporting creates
+ * no Promise and consults no Promise machinery.)
  *
  * K12C1-R9-HISTORY-01 (amendment 02): *reads are part of the rule too.* A read of a member an
  * object does not own walks the prototype chain just as a write does, so it can return whatever a
@@ -292,11 +290,11 @@ import { eligible, selectWaitEndedBatch, type AcceptedWait } from "./waits.ts";
  * from an options object whose optional `resultingEpoch` the Kernel read back after changing the
  * hold. The zone therefore reads no member its object may not own. Kernel records own every field
  * they declare, because each is built by one literal and only declared required members are read;
- * caller envelopes are read through `observeOwn`; an optional member of a trusted host object (the
- * caller's `controlScopes`, the options' limits, the Driver's `isSafeToReplace`) through `hostMember`,
- * which never answers from a built-in prototype. The evidence is at run time (contract revision 9):
- * the poisoned-prototype sweep runs the maintained scenarios with every member name the zone uses
- * installed as an accessor on the built-in prototypes, and no zone frame may reach one; the
+ * Runtime envelope fields use `observeOwn`. Actor powers come from the entry copy.
+ * Configuration limits and the Driver's `isSafeToReplace` use `hostMember`, which stops before
+ * Object.prototype and Function.prototype. The evidence is at run time (contract revision 9):
+ * the poisoned-prototype sweep checks for accessors reached from zone frames in the windows
+ * described in 002 under Ambient reads. The
  * fault-injection sweep checks the recovery-control commit order below. `ambient-reads.test.ts` and
  * `control-commits.test.ts` are static regression guards for accidental forms, with stated gaps.
  */
@@ -1429,10 +1427,8 @@ export class ExecutionCoordinator {
     const record = this.#visible(actor, target);
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
 
-    // K11-R4-DISP-01: the bound is read exactly once into a local; validation, refusal reporting and
-    // batch selection all use that one reading. HOST-INPUT-01: it was read at entry, from the options'
-    // own data (a non-object options value owns no bound; an array owns none), so no getter or trap can
-    // run here, and an object bound is a marker that describes what it was without being read.
+    // K11-R4-DISP-01. Validation and selection share the bound copied at entry.
+    // An array can supply an own data bound too. An object-valued bound becomes a marker.
     const boundObserved: unknown = given.bound;
     // The last caller observation is above: the decision below is planned against this version.
     const basis = record.version;
@@ -1471,23 +1467,12 @@ export class ExecutionCoordinator {
       );
     }
 
-    // The batch is the acceptance-order prefix of exactly the validated length: the same `bound`
-    // observation that passed validation selects, with no second read of the envelope. The state
-    // owner builds the prefix with an index loop rather than `filter`/`slice`, so a getter side
-    // effect that replaced an `Array.prototype` method before selection runs cannot change which
-    // Events the validated bound names, and installs each selected entry as the list's own data
-    // (`appendOwn`), never with `selected[selected.length] = entry`.
-    //
-    // K11-R6-STATE-02: that last part is the whole counterexample, and it needs no payload at all.
-    // A `bound` getter that returns `1` and installs an inherited setter at `Array.prototype["0"]`
-    // leaves an ordinary write with nowhere to land: the setter runs, no element is created, and the
-    // Kernel accepts a dispatch intent whose reserved batch is empty while a queued Event was
-    // available under a validated bound of one. `appendOwn` is `[[DefineOwnProperty]]`, so the
-    // accessor is not on the path.
-    //
-    // The intent is frozen through the load-time reference and its member arrays are built with
-    // index loops: a capture-time (or bound-getter) side effect may have replaced live
-    // `Object.freeze`/`Array.prototype.map` before these lines run, which would hand the Driver a
+    // Select the acceptance-order prefix using the validated bound. An inherited setter
+    // at Array.prototype["0"] could swallow an ordinary indexed write and leave the
+    // batch empty (K11-R6-STATE-02). The historical example installed that setter from
+    // a bound getter. HOST-INPUT-01 refuses the getter, but pollution can predate entry.
+    // Index loops, appendOwn and the load-time freeze keep selection and redelivery
+    // independent of replaced array methods and Object.freeze (K11-R5-STATE-01).
     // mutable exchange whose later mutation reappears on redelivery (K11-R5-STATE-01).
     //
     // Wait-ended readiness selects differently (`waits.md` § Selecting): from the Events queued *at
@@ -1682,18 +1667,17 @@ export class ExecutionCoordinator {
    * from bare inspection. The submission grant handed to the Driver with the current attempt must be
    * presented back here by reference identity; inspected coordinates alone authorize nothing.
    *
-   * The caller is copied at entry and runs no host code (HOST-INPUT-01). Every envelope observation
-   * happens before step 2's lookup, so a Runtime getter that reenters the Kernel is ordered before
-   * this decision's checks rather than inside them (K1.2-DEC-10). A refusal is
-   * recorded and returned; the Kernel never redelivers or retries on its own (OA-5).
+   * A caller-copy refusal returns before Runtime capture. On the acceptance path,
+   * envelope capture precedes the replay lookup (K1.2-DEC-10). The Kernel never
+   * redelivers or retries on its own (OA-5).
    */
   submitOutcome(
     caller: AuthenticatedCaller,
     envelope: OutcomeEnvelope,
     submission: SubmissionGrant,
   ): Result<OutcomeAccepted, RefusalRecord> {
-    // HOST-INPUT-01: the caller is copied before the Runtime envelope's executionId is observed, so no
-    // Runtime getter can change the powers or the attribution the decision uses. The envelope keeps its
+    // Visibility uses the copied scopes (OUT-ID-SCOPES). Hold attribution uses the copied
+    // namespace (OUT-NS-LATE-GETTER and OUT-NS-LATE-CLOCK). The Runtime envelope keeps its
     // own capture rules.
     const copied = copyCallerEntry(caller);
     if (!copied.ok) return err(this.#refusal("malformed_value", copied.reason, null));
@@ -3119,8 +3103,7 @@ export class ExecutionCoordinator {
     const executionId: unknown = request.executionId;
     const record = this.#visible(approver, typeof executionId === "string" ? executionId : "");
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    // The approver and the request are the entry copy (HOST-INPUT-01), so no host code runs in this method:
-    // the attribution and the basis are read once, here, before any accepted state the decision uses.
+    // Attribute consent to the copied approver (ATTR-LATE).
     const namespace = approver.namespace;
     const basis = record.version;
     const effectId: unknown = request.effectId;
@@ -3165,8 +3148,7 @@ export class ExecutionCoordinator {
     const executionId: unknown = key.executionId;
     const record = this.#visible(caller, typeof executionId === "string" ? executionId : "");
     if (record === null) return err(this.#refusal("unknown_destination", UNKNOWN_DESTINATION_REASON, null));
-    // The caller and the key are the entry copy (HOST-INPUT-01), so no host code runs in this method: the
-    // attribution and the basis are read once, here, before any accepted state the decision uses.
+    // Attribute withdrawal to the copied caller (ATTR-LATE).
     const namespace = caller.namespace;
     const basis = record.version;
     const effectId: unknown = key.effectId;

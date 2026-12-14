@@ -4,9 +4,8 @@
  *
  * A rule is data. The Kernel validates it when the host adds it, keeps a frozen copy, and evaluates the
  * rules itself: there is no policy port, so no remote policy source can plug in and no decision waits on
- * one (017). Nothing here calls caller, host or Driver code. `readPolicyRule` reads a host-supplied rule
- * own data only, after refusing a Proxy, so no accessor or trap runs; everything else works on frozen
- * Kernel copies.
+ * one (017). The facade snapshots the host rule in copyRuleEntry. This module validates that
+ * snapshot in readPolicyRule and evaluates frozen Kernel copies.
  *
  * ## The decision
  *
@@ -155,11 +154,10 @@ const textMember = (member: CopiedRuleMember, name: string, texts: string[]): Ru
 };
 
 /**
- * Validates one rule snapshot and returns a frozen Kernel copy, or the first refusal. The facade's
- * snapshot (`copyRuleEntry` in `host-input.ts`) has already answered the form, an accessor or unknown
- * member (in own-key order), an inherited declared member and a Proxy prototype, and never hands this
- * reader the host object. What remains is unchanged: each member in declaration order, then where the
- * constraints sit, then the contract.
+ * Validate the snapshot in declaration order, then check constraint placement and contract.
+ * copyRuleEntry handles form and own-key errors first. An inherited declared member fails at
+ * that member. A Proxy prototype fails only if lookup for a missing own member reaches it.
+ * A rule owning every declared member needs no such lookup. List content is checked here.
  */
 export function readPolicyRule(value: CopiedPolicyRule): RuleReading {
   const texts: string[] = [];

@@ -1,37 +1,20 @@
 /**
- * HOST-INPUT-01 round 2 (design 02 §3; owner choice 05 decision 2; review 01 HI-R01-04), made precise in
- * round 3 (design 03; owner choice 06; review 02 HI-R02-02, -03 and -05): the first answer of every entry
- * with shaped host input, generated from its copier's schema (`COPY_SCHEMAS` in `src/host-input.ts`), nested
- * positions included. Positions are not listed here by hand.
+ * HOST-INPUT-01. See "Host inputs" in docs/development/002-implemented-kernel-baseline.md.
+ * SHAPED selects the entries with a copy-refusal branch. COPY_SCHEMAS drives the holder,
+ * member and list cases at one ordinary state, including nested records.
  *
- * For each entry, at one ordinary state (E with its first exchange open, a hidden E2 in tenant-b, a claimed
- * dispatch owner), every holder, member, list and nested record of the full plain input gets each forbidden
- * shape. Each case compares:
- * - the complete answer in the entry's channel, and the copier's own refusal;
- * - getter, setter and Proxy-trap calls on the input: none;
- * - calls of each method of the Driver, the clock, the contract port and the adapter: none. Each fake is
- *   checked against `Required<...>` of its interface, so a method added to one fails the typecheck until it
- *   is counted. Member lookups on them are not counted;
- * - the views of both Executions, the visible list, the pending timers, both Executions' Effects, the
- *   pending Effects and both scopes' policy, and whether the claimed dispatch owner is still current: as
- *   before the first case. After the cases the next claim must take the epoch after the world's own.
- * `submitOutcome` gets an envelope whose every `OutcomeEnvelope` member (the list is typechecked against
- * the interface) is a getter over a Proxy prototype; a refused caller copy must leave it unread.
+ * Each adverse case checks the entry answer, input getter/setter/trap counts, six foreign
+ * call counters and the views below, including the owner probe. The final claim checks the
+ * epoch across the run. Direct copier refusals are compared separately except for the ten
+ * rule-list content cases. The submit envelope exposes getter and prototype trap calls only.
  *
- * Twins run on fresh states and must not be copy refusals: the plain input, a Proxy at a scalar or byte
- * position, an all-own holder over a Proxy prototype, a dense list over one. The plain input, the all-own
- * holders and the dense lists must be answered exactly as the plain input is.
+ * Fresh-state twins compare all-own holders and dense actor lists over Proxy prototypes
+ * with the plain answer. Scalar and byte Proxy twins check copy success and the absence
+ * of a host-input reason prefix. The two binding tests compare schema parameters with
+ * the entry table and enumerable string-keyed record trees with the full plain copies.
  *
- * Two binding tests tie each schema to its copier for the full plain input: the parameter names against the
- * entry table, and the copy's member tree, at every depth, with each leaf's kind (scalar, list, byte root,
- * nested record) judged from the copy alone. They do not compare optional against required actor lists, a
- * record's gate or member order.
- *
- * Registry cases: `host-input.wrong-channel` (each entry's refusal answer changed) and
- * `host-input.claim-controls` (design 03's controls), in `tests/fixtures/packet-tools/mutations.json`.
- *
- * The file builds its coordinator from the test factory with fake ports, so a registry evidence copy, which
- * has no workspace install, can run it.
+ * Registry cases host-input.wrong-channel and host-input.claim-controls run this file
+ * with fake ports, without a workspace install.
  */
 
 import { test } from "node:test";
@@ -96,8 +79,7 @@ interface World {
 }
 
 function world(): World {
-  // One counter per method. Each fake is checked against `Required<...>` of its interface, so a method added
-  // to the Driver, clock, port or adapter contract fails the typecheck until it is counted here.
+  // Required checks method presence. The increments count calls. Neither checks member lookups.
   const foreign = { now: 0, deliver: 0, isSafeToReplace: 0, requestCancellation: 0, check: 0, invoke: 0 };
   const driver = recordingDriver();
   const counted = {
@@ -302,6 +284,7 @@ function casesOf(schema: readonly ParameterSchema[]): Case[] {
       cases.push(
         ...holderCases(index, [], parameter.name, parameter.members, RULE_CHANNEL, (name, _memberPath, out) => {
           if (parameter.members.find((member) => member.name === name)!.kind !== "list") return;
+          // Five cases each for accounts and revisions. readPolicyRule validates the snapshot.
           out.push(...listCases(index, [name], name, () => ({ code: "invalid_list", path: name, copy: false }), true));
         }),
       );
@@ -330,7 +313,7 @@ const ENVELOPE_MEMBERS = {
   next: true,
 } as const satisfies Record<keyof OutcomeEnvelope, true>;
 
-/** An Outcome envelope whose every member is a getter, over a Proxy prototype: the caller copy must leave it unread. */
+/** Own getters and a Proxy prototype expose calls. An own-descriptor query alone is invisible. */
 const observableEnvelope = (): object => {
   const envelope = Object.create(proxy({})) as object;
   for (const key of Object.keys(ENVELOPE_MEMBERS)) getter(envelope, key);
@@ -351,7 +334,7 @@ const call = (row: EntryRow, w: World, args: readonly unknown[]): unknown => {
   return receiver[row.name]!(...args);
 };
 
-/** The entry's complete answer to a refused copy, in its channel (design 01 §2.4). */
+/** The entry answer, including invalid_list from policy content validation. */
 function expectAnswer(row: EntryRow, invoke: () => unknown, expected: Expected, label: string): void {
   if ("shape" in expected) {
     const reason = reasonOf(expected.path, expected.shape);
@@ -398,7 +381,7 @@ for (const row of SHAPED) {
       copied[item.parameter] = item.edit(copied[item.parameter]);
       const label = `${row.name} ${item.label}`;
       hostCalls = 0;
-      // The copier's own refusal: its path and shape (the timer and attempt answers carry neither).
+      // Skip the direct refusal comparison for rule-list content errors (copy: false).
       if (!("code" in item.expected) || item.expected.copy) {
         // An accepted copy is compared as `{ ok: true }`: it holds markers and byte copies, which are not plain
         // data, and the registry credits only an assertion over plain operands.
@@ -426,7 +409,9 @@ for (const row of SHAPED) {
         twins.push({ label: `${path}: every member own, over a Proxy prototype`, parameter: index, edit: (plain) => at(plain, names, (holder) => without(holder, "", proxy({}))), same: true });
         for (const member of members) {
           const memberPath = `${path}.${member.name}`;
+          // These twins do not compare marker contents or specific byte issues.
           if (member.kind === "scalar" || member.kind === "bytes") twins.push({ label: `${memberPath}: a Proxy at a ${member.kind} position`, parameter: index, edit: (plain) => at(plain, [...names, member.name], () => proxy({})), same: false });
+          // Only actor lists get a dense twin.
           if (member.kind === "list" || member.kind === "optional list") {
             if (parameter.kind === "actor") twins.push({ label: `${memberPath}: a dense list over a Proxy prototype`, parameter: index, edit: (plain) => at(plain, [...names, member.name], () => Object.setPrototypeOf(["tenant-a"], proxy([]))), same: true });
           }
@@ -466,7 +451,7 @@ test("copy schemas: the table's copiers and COPY_SCHEMAS name the same copiers a
 
 /**
  * The member tree a copy should have, from the schema, with the kind of each leaf: `scalar` (a primitive or
- * a marker), `list` (a frozen array), `bytes` (a copied byte root) or a nested record. Each rule member is
+ * a marker), `list` (an array), `bytes` (a copied byte root) or a nested record. Each rule member is
  * its presence and its value.
  */
 function treeOf(parameter: ParameterSchema): unknown {
@@ -492,11 +477,14 @@ const kindOfCopy = (value: unknown): string => {
 };
 
 /**
- * The member tree of a copy: every own key, down to the schema's leaves, and the kind of each value there.
+ * The member tree of a copy: enumerable own string keys down to the schema's leaves, and the kind of each value there.
  * Below a key the schema lacks, the value's own kind stands in.
  */
 function treeOfCopy(value: unknown, shape: unknown): unknown {
-  if (typeof shape !== "object" || shape === null || kindOfCopy(value) !== "record") return kindOfCopy(value);
+  const kind = kindOfCopy(value);
+  // HI-R03-01. A byte leaf still has an outer record, separate from its frozen result.
+  if (kind === "bytes") assert.equal(Object.isFrozen(value), true, "a copied byte wrapper is frozen");
+  if (typeof shape !== "object" || shape === null || kind !== "record") return kind;
   assert.ok(Object.isFrozen(value), "a copied record is frozen");
   return Object.fromEntries(Object.keys(value as object).map((key) => [key, treeOfCopy((value as Record<string, unknown>)[key], (shape as Record<string, unknown>)[key] ?? null)]));
 }

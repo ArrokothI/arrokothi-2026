@@ -299,7 +299,7 @@ export interface ConsentRequest {
 
 /**
  * K2.2b: an approver. Internal: it extends the public `AuthenticatedCaller` with the approve power, so
- * that type is unchanged (owner choice B-01, Q6). `approveScopes` is read through `hostMember`.
+ * that type is unchanged (owner choice B-01, Q6). The entry copy requires own data for a supplied approveScopes.
  */
 export interface Approver extends AuthenticatedCaller {
   readonly approveScopes?: readonly string[];

@@ -133,7 +133,7 @@ export function createTestEffectCoordinator(
     pendingEffects: (): EffectKey[] => access.pending(coordinator),
     attemptEffect: (owner: DispatchOwner, key: EffectKey): EffectAttemptAnswer => {
       const copied = copyAttemptEntry(key);
-      // A key that is not plain data names no Effect: answered before the owner check, like an ill-typed one.
+      // Only a copy refusal answers here. A scalar marker in a copied key reaches the owner check.
       if (!copied.ok) return UNKNOWN_EFFECT_ANSWER;
       return access.attempt(coordinator, owner, copied.given);
     },

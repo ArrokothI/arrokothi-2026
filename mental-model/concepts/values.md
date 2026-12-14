@@ -221,10 +221,7 @@ other observation of an object or function, at every depth. The test refuses it 
 or handler, and also when it is revoked or callable, and no trap runs. Accessors are refused from
 their descriptors without being called. This is a claim about capturing a boundary value, not about
 the whole call into the Kernel. A host entry's request is [copied at entry](#in-process-value-capture)
-as plain data: an accessor, a field carried only through inheritance, a Proxy where the request, a nested
-record or a list is expected, and a Proxy prototype reached while looking up a field the request does not
-own are refused and run nothing. A Proxy where a single value or a byte root is expected is not refused
-there: it reaches that field's existing check. The Runtime's Outcome
+under the host entry rules below. The Runtime's Outcome
 envelope, and the wrapper's envelopes, are read under their own envelope rule, which lets an own accessor
 or a Proxy envelope run code between root captures. Moving value roots to bytes does not remove that code
 from envelope observation (L-09).
@@ -387,7 +384,19 @@ frozen intrinsics and property pins alone do not establish it. The core validate
 receives, not the caller's original object, so it cannot recover data a disturbed wrapper changed.
 This is L-01, not a core canonicality guarantee. Realm hardening and containment are separate work.
 
-**A host entry's request is copied at entry.** A host call into the core, such as a create, an input, a takeover, a recovery or a protocol-failure report, takes the authenticated caller and a request whose fields hold identity text, a destination and byte roots. The core copies both once, before it reads anything else, and keeps plain data only: own data fields, and lists that are ordinary arrays of own elements. An accessor, a field the request carries only through inheritance, a Proxy where the request or a nested record is expected, or a Proxy prototype reached while looking up a field the request does not own, is refused, and none of their code runs. A Proxy where a single value or a byte root is expected is not refused there: it reaches that field's existing check. A request that owns every field it is asked for is accepted whatever its prototype. Each byte root is copied into Kernel-owned bytes in that copy; its content is still validated where it was, so content refusals keep their order. An absent request is not a shape: it answers as if its fields were missing.
+**A host entry copies its inputs first.** When an entry takes a caller and a request,
+the Kernel copies both once before deciding. It uses own data fields. An accessor,
+an inherited declared field, a Proxy holder or a Proxy prototype reached while looking
+up a missing field fails the copy without calling the getter or trap. A holder that
+owns every requested field needs no prototype lookup. Caller and approver lists
+require non-Proxy arrays of own data elements. A policy rule instead keeps list
+presence in its snapshot and validates the list content separately.
+
+A Proxy in a scalar field or at a byte root reaches the field's content decision.
+The Kernel takes its own copy of supplied bytes at entry and validates the content
+at the field's usual turn. Scalar-only calls keep their own error channels.
+An absent request takes the missing-field path. For the policy and ingress examples,
+see [Host inputs](../../docs/development/002-implemented-kernel-baseline.md#host-inputs-host-input-01).
 
 **The Runtime's Outcome envelope is read differently.** A submit takes an envelope from the Runtime whose fields hold identity text, a destination, and byte roots. Wrapper callers also use envelopes around live roots. The core copies and validates each byte root immediately when its field is observed, before a later field accessor can mutate that buffer. The envelope's own fields are observed under a different rule, and the difference goes in both directions:
 

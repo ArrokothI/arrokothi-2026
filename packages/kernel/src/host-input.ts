@@ -2,15 +2,13 @@
  * HOST-INPUT-01: the entry copy of every host input (design 01 §2 and §8, as amended for owner choice 01
  * and design check 01).
  *
- * Every public entry of `ExecutionCoordinator` and of the Effect-mode facade passes each host parameter,
- * once, to one copier here as its first statement, and returns the copier's refusal as its second. Private
- * code then reads only the frozen, branded copies this module returns. A copy accepts plain data only:
- * own data members, and for caller lists non-Proxy arrays of own data string elements. Refusals are by
- * position: an accessor, an inherited declared member, a Proxy where a holder or a list is declared, and a
- * Proxy prototype a lookup reaches (only a member that is not owned walks the chain) are refused, without
- * running a getter or a trap and without recording anything. A Proxy at a scalar position becomes a marker,
- * and one at a byte root a byte issue, each answered where that member was answered before. The text and
- * list type rules are the actors' (owner choice 01). `COPY_SCHEMAS` declares what each copier reads.
+ * Entries with host parameters call their copier first. Those with a refusal branch return
+ * failures immediately. The two scalar-only entries keep their content checks. Private
+ * code uses the frozen, branded copies. The reader takes plain data from
+ * own data members and, for actors, non-Proxy arrays of own string elements. The entry reader
+ * refuses accessors, inherited declared members, Proxy holders and reached Proxy prototypes.
+ * Actor list shape errors refuse the copy. Policy list content errors reach readPolicyRule.
+ * Scalar markers and byte issues keep their content checks. COPY_SCHEMAS describes the positions.
  *
  * The reader uses only load-time references: `Object.getOwnPropertyDescriptor`, `Object.getPrototypeOf`,
  * `util.types.isProxy`, `Array.isArray`, `Object.freeze`, the markers of `host-marker.ts` (built with
@@ -877,12 +875,10 @@ const attemptMembers = (): RecordMemberSchema[] => [field("activationId", "scala
 const keyMembers = (): RecordMemberSchema[] => [field("executionId", "scalar"), field("effectId", "scalar")];
 
 /**
- * Each copier's parameters and what it reads at every position, nested ones included (design 02 §3). The
- * copiers above are written out by hand; `host-input-schema.test.ts` binds this table to them for the full
- * plain input: the copy has exactly this member tree, at every depth, with each leaf's kind (scalar, list,
- * byte root or nested record), and every declared position is refused at its path. A member added to a
- * copier fails the first check until it is declared here, and the test then generates its cases. The
- * binding does not compare optional against required actor lists, a record's gate or member order.
+ * host-input-schema.test.ts compares parameter names and order with the entry table. For the
+ * full plain sample it compares enumerable own string keys on records and the kinds of
+ * the copied positions. It skips optionality, gates and member order. The schema also drives
+ * the adverse cases and twins described in 002 under Host inputs.
  */
 export const COPY_SCHEMAS: Readonly<Record<string, readonly ParameterSchema[]>> = PrimordialObjectFreeze({
   copyCallerEntry: freezeList([actorParameter("caller")]),
