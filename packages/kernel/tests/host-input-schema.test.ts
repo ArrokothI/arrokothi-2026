@@ -310,7 +310,14 @@ function expectAnswer(row: EntryRow, invoke: () => unknown, expected: Expected, 
   if ("shape" in expected) {
     const reason = reasonOf(expected.path, expected.shape);
     if (row.refusal === "throw") {
-      assert.throws(invoke, (error: unknown) => error instanceof TypeError && error.message === reason, label);
+      // Captured, then compared as plain data, so the failure is an equality assertion on the answer.
+      let outcome: { readonly threw: boolean; readonly type: string | null; readonly message: string | null } = { threw: false, type: null, message: null };
+      try {
+        invoke();
+      } catch (error) {
+        outcome = { threw: true, type: error instanceof TypeError ? "TypeError" : typeof error, message: error instanceof Error ? error.message : null };
+      }
+      assert.deepEqual(outcome, { threw: true, type: "TypeError", message: reason }, label);
       return;
     }
     const want = {
