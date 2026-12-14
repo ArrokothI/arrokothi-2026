@@ -3,7 +3,7 @@
  *
  * K1.1 also used envelope observation for host requests. HOST-INPUT-01 moved those
  * requests, dispatch options and actor powers to the entry copy in host-input.ts.
- * Outcome fields still use observeOwn. Driver and configuration lookups use hostMember.
+ * Outcome fields still use observeOwn. Optional Driver methods and limits use hostMember.
  * LocatedIssue combines boundary-value issues with Outcome issues such as duplicate
  * Emission keys. The zone uses load-time references and own-data lists.
  */
@@ -227,7 +227,7 @@ export function acceptActivationIdentity(value: unknown, label: string, issues: 
  * as absent (KC1-DEC-6). An own getter may run, as may Proxy traps. A failed read
  * sets `threw` for the consumer. For example, observeField appends a located issue.
  *
- * Dispatch uses copyDispatchEntry instead. A bound getter is refused without a read,
+ * Dispatch uses copyDispatchEntry instead. A bound getter is refused without invoking it,
  * and a bound inherited from a custom prototype is refused as inherited.
  */
 export function observeOwn(holder: unknown, key: string): { readonly present: boolean; readonly observed: unknown; readonly threw: boolean } {

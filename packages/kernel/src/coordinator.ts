@@ -294,8 +294,8 @@ import { eligible, selectWaitEndedBatch, type AcceptedWait } from "./waits.ts";
  * Configuration limits and the Driver's `isSafeToReplace` use `hostMember`, which stops before
  * Object.prototype and Function.prototype. The evidence is at run time (contract revision 9):
  * the poisoned-prototype sweep checks for accessors reached from zone frames in the windows
- * described in 002 under Ambient reads. The
- * fault-injection sweep checks the recovery-control commit order below. `ambient-reads.test.ts` and
+ * described in 002 under Ambient reads. The fault-injection sweep checks the recovery-control
+ * commit order below. `ambient-reads.test.ts` and
  * `control-commits.test.ts` are static regression guards for accidental forms, with stated gaps.
  */
 const PrimordialNumberIsInteger = Number.isInteger;
@@ -1471,9 +1471,9 @@ export class ExecutionCoordinator {
     // at Array.prototype["0"] could swallow an ordinary indexed write and leave the
     // batch empty (K11-R6-STATE-02). The historical example installed that setter from
     // a bound getter. HOST-INPUT-01 refuses the getter, but pollution can predate entry.
-    // Index loops, appendOwn and the load-time freeze keep selection and redelivery
-    // independent of replaced array methods and Object.freeze (K11-R5-STATE-01).
-    // mutable exchange whose later mutation reappears on redelivery (K11-R5-STATE-01).
+    // Index loops and appendOwn avoid replaced array methods. Freezing the intent
+    // through the load-time reference keeps a replacement Object.freeze from handing
+    // the Driver a mutable exchange (K11-R5-STATE-01).
     //
     // Wait-ended readiness selects differently (`waits.md` § Selecting): from the Events queued *at
     // this reservation*, by the retired selector, mandatory member first (`waits.ts`). The selector is
