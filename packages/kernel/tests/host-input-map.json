@@ -754,6 +754,18 @@
           "new": "cites a fourth, owner choice 03's, naming dispatch 178:3 and 955:3, whose converted tests leave them refused without a credited target",
           "kind": "limit",
           "ref": "owner choice 03 decision 4"
+        },
+        {
+          "old": "-",
+          "new": "register entry case:host-input.wrong-channel: matched Proxy, V-ENV and re-prototyped-built-in, recomputed by register_case_matches; unread under V-ENV with BINDING-01's release, as K1.4-candidate's new cases",
+          "kind": "census",
+          "ref": "design 02 §3 (owner choice 05 decision 2)"
+        },
+        {
+          "old": "preserved table regenerated at round 1's C",
+          "new": "regenerated again at round 2 (temporary worktree): the five activation-identity.test.ts members change with that file (HI-R01-05's identity arms); one moves from unread to refused; no member added or removed",
+          "kind": "census",
+          "ref": "design 02 §4"
         }
       ]
     },
@@ -789,6 +801,23 @@
           "new": "adds host-input-entries.ts, which zone-analysis.ts now imports; every case that copies zone-analysis.ts loads again. No case, recorded observation or mutation changes",
           "kind": "fixture",
           "ref": "evidence copy"
+        },
+        {
+          "old": "-",
+          "new": "new target-set case host-input.wrong-channel over host-input-schema.test.ts: 17 mutants, one per entry with a refusal channel, each changing that entry's copy-refusal answer to another answer of the entry and expecting that entry's generated test",
+          "kind": "new",
+          "ref": "design 02 §3 (review 01 HI-R01-04)"
+        }
+      ]
+    },
+    "tests/fixtures/packet-tools/coverage.json": {
+      "status": "M",
+      "entries": [
+        {
+          "old": "-",
+          "new": "negative category and family host-input-wrong-channel, holding the one new registry case",
+          "kind": "fixture",
+          "ref": "design 02 §3"
         }
       ]
     },

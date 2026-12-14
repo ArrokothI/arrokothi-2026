@@ -435,7 +435,7 @@
         "todo": "^[#ℹ] todo (\\d+)$"
       },
       "minimum_counts": {
-        "tests": 5929
+        "tests": 5996
       },
       "exact_counts": {
         "fail": 0,
