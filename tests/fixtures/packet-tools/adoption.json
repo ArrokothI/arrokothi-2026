@@ -274962,6 +274962,18 @@
           "reason": "HOST-INPUT-01 round 2 (owner choice 05 decision 2; design 02 section 3): a new registry case whose run set matches released claims, recomputed at C; unread, with no credit and no limit until a per-entry reading."
         },
         {
+          "key": "case:host-input.claim-controls",
+          "matched": [
+            "Proxy",
+            "V-ENV",
+            "re-prototyped-built-in"
+          ],
+          "classification": "unread",
+          "claim": "V-ENV",
+          "decision": "docs/development/work/BINDING-01/hold-release-01.md",
+          "reason": "HOST-INPUT-01 round 3 (owner choice 06 decision 2; design 03 section 2): a new registry case whose run set matches released claims, recomputed at C; unread, with no credit and no limit until a per-entry reading."
+        },
+        {
           "key": "case:oracle.attemptAnswer",
           "matched": [
             "Proxy",

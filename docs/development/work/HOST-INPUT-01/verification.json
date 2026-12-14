@@ -4,7 +4,7 @@
   "require_direct_parent": false,
   "administrative_files": [
     "docs/development/007-work-packets.md",
-    "docs/development/work/HOST-INPUT-01/implementation-02.md"
+    "docs/development/work/HOST-INPUT-01/implementation-03.md"
   ],
   "preserve": [
     {
@@ -178,6 +178,34 @@
     {
       "revision": "6dc89b96fb7587cad2fe4df781abaabf02dbfa5e",
       "path": "docs/development/work/HOST-INPUT-01/design-02.md"
+    },
+    {
+      "revision": "b0cb06ec0788505a2be07db9223651f1f72c97a4",
+      "path": "docs/development/work/HOST-INPUT-01/implementation-02.md"
+    },
+    {
+      "revision": "7c30be0baa4a1a7dca263e54b57eac18a05e1ad1",
+      "path": "docs/development/work/HOST-INPUT-01/review-02.md"
+    },
+    {
+      "revision": "7c30be0baa4a1a7dca263e54b57eac18a05e1ad1",
+      "path": "docs/development/work/HOST-INPUT-01/review-02"
+    },
+    {
+      "revision": "7c30be0baa4a1a7dca263e54b57eac18a05e1ad1",
+      "path": "docs/development/work/HOST-INPUT-01/brief-03.md"
+    },
+    {
+      "revision": "50b394ca6f5ad12cabe237ebbccfd514e2292e8c",
+      "path": "docs/development/work/HOST-INPUT-01/owner-choice-06.md"
+    },
+    {
+      "revision": "8eca38abdd758232bcff9abaca660a1bf2e7e4a6",
+      "path": "docs/development/work/HOST-INPUT-01/design-03.md"
+    },
+    {
+      "revision": "90cf76ac518a367093241cf1b05ba11c958b9c3e",
+      "path": "docs/development/work/HOST-INPUT-01/round-03"
     }
   ],
   "whitespace_exceptions": [
@@ -833,7 +861,8 @@
   "limits": [
     "HOST-INPUT-01 (copy every host input once at entry), round 1: design 01 as amended at 68e4593d71d9b66200f6386d3ea9735eca92c291 for owner choice 01 (option (c): ill-typed caller and approver values are refused) and design check 01's ten findings (owner choice 02). Every public entry of ExecutionCoordinator (13) and the Effect-mode facade (9) copies each host parameter first through packages/kernel/src/host-input.ts and refuses a value that is not plain data in the entry's existing channel; private code reads only the branded frozen copies. The package entry's members and types are unchanged apart from these refusals; no Driver or port contract changes. No K2.3 settlement.",
     "HOST-INPUT-01 round 2 (owner choice 05, design 02 at 6dc89b96fb7587cad2fe4df781abaabf02dbfa5e): review 01's five blocking findings and HI-R01-07. The rule snapshot captures one descriptor per own key and every copier reads a list's length once (HI-R01-01, host-input-reads.test.ts); 002 and 017 L-58 count request and key copy work as P in consent and withdrawal (HI-R01-02); the records state refusals by position (HI-R01-03); host-input-schema.test.ts generates each shape-bearing entry's tests from COPY_SCHEMAS, nested positions included, and the registry case host-input.wrong-channel holds one wrong-channel mutant per entry, 17 in all (HI-R01-04, bounded by owner choice 05 decision 2: one ordinary state, no crossing with visibility, powers or stale owners); the map's choice01 inventory and the activation-identity arms (HI-R01-05); the copier call is matched by resolved symbol (HI-R01-07, still a bounded syntactic check, 017 L-11). HI-R01-06 is not corrected (owner choice 05 decision 4): review-11-probes.test.ts is unchanged and the report states its window. No stable plain-data answer, public member, refusal order or Driver or port contract changes in round 2.",
-    "Preserved at B: the sealed K0 suites and fixture, packages/sdk, packages/core, scripts, examples, tests/archive, tsconfig.json, every other packet's records, release 01 and brief 01; design check 01 and owner choices 01-02 are preserved at f662187251528b944d83465a19fa4dcc144a79ac, the amended design 01 at 68e4593d71d9b66200f6386d3ea9735eca92c291, owner choice 03 with its member list at 13afae0916555774e7283e8890b621b8a6cc1204, owner choice 04 at fce427d58dfcf8c254bf41cc4afe147e55f468ce, implementation report 01 at its H, review 01 with its probes and brief 02 at the review commit, owner choice 05 and design 02 at their commits. The packet-tool fixtures and tests/tooling change only as packages/kernel/tests/host-input-map.json lists.",
+    "HOST-INPUT-01 round 3 (owner choice 06, route (b): a refined finishable claim; design 03 at 8eca38abdd758232bcff9abaca660a1bf2e7e4a6): review 02's five findings close by wording and evidence; production behavior is unchanged (only comments change in packages/kernel/src). Design 03's claim table names, for each host-input claim, its check and its control. host-input-schema.test.ts counts every Driver, clock, port and adapter method (HI-R02-02), covers every OutcomeEnvelope member, compares each schema leaf's kind with the copy's (HI-R02-03) and the claimed dispatch owner's currency and epoch (HI-R02-05); the registry case host-input.claim-controls holds 19 controls, review 02's six modes among them. 002, values.md and the host-input.ts comments are aligned with the table (HI-R02-01); the report corrects the poison scope (HI-R02-04), with no sweep change. Scope stays at owner choice 05: one ordinary state.",
+    "Preserved at B: the sealed K0 suites and fixture, packages/sdk, packages/core, scripts, examples, tests/archive, tsconfig.json, every other packet's records, release 01 and brief 01; design check 01 and owner choices 01-02 are preserved at f662187251528b944d83465a19fa4dcc144a79ac, the amended design 01 at 68e4593d71d9b66200f6386d3ea9735eca92c291, owner choice 03 with its member list at 13afae0916555774e7283e8890b621b8a6cc1204, owner choice 04 at fce427d58dfcf8c254bf41cc4afe147e55f468ce, implementation report 01 at its H, review 01 with its probes and brief 02 at the review commit, owner choice 05 and design 02 at their commits, report 02 at H2, review 02 with its probes and brief 03 at the review commit, owner choice 06, design 03 and the round-3 controls probe at their commits. The packet-tool fixtures and tests/tooling change only as packages/kernel/tests/host-input-map.json lists.",
     "The old-to-new map packages/kernel/tests/host-input-map.json is checked against the diff from B by docs/development/work/HOST-INPUT-01/host-input-map.test.ts (paths, statuses and changed manifest rows, both directions). The static entry rules R1-R5 are bounded syntactic guards over the declared entries and copied types (017 L-11). The no-host-code guarantee covers ordinary objects and Proxies util.types.isProxy detects (017 L-60); the caller handle (L-59) and callbacks and ports that run host code mid-operation (L-61) are deferred; L-09 records the Outcome envelope and the wrapper, which keep the envelope rule."
   ]
 }

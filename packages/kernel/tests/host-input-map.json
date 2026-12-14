@@ -762,6 +762,12 @@
           "ref": "design 02 §3 (owner choice 05 decision 2)"
         },
         {
+          "old": "-",
+          "new": "register entry case:host-input.claim-controls: matched Proxy, V-ENV and re-prototyped-built-in, recomputed by register_case_matches; unread under V-ENV with BINDING-01's release, as case:host-input.wrong-channel",
+          "kind": "census",
+          "ref": "design 03 §2 (owner choice 06 decision 2)"
+        },
+        {
           "old": "preserved table regenerated at round 1's C",
           "new": "regenerated again at round 2 (temporary worktree): the five activation-identity.test.ts members change with that file (HI-R01-05's identity arms); one moves from unread to refused; no member added or removed",
           "kind": "census",
