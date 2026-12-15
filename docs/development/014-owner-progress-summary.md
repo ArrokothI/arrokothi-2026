@@ -1,13 +1,13 @@
 # Owner progress summary
 
-Checked 2026-12-14 against remote main `a710f9c7b8f61ed6b4af31a639f1cdadc0460f78` (PR #85, which
-merged [HOST-INPUT-01 release 01](work/HOST-INPUT-01/release-01.md) after
-[PR #83](work/K2.2/integration-02.md) integrated K2.2b and PR #84 recorded its receipt).
+Checked 2026-12-15 against remote main `38b0eea20f9547c33246e01ac244f791a080ec8c`.
+[PR #86](work/HOST-INPUT-01/integration-01.md) integrated HOST-INPUT-01 with the same tree as
+cleanup head `38b15217147c4767f206dcd89c39cb65cafbdfca` over base
+`a710f9c7b8f61ed6b4af31a639f1cdadc0460f78`.
 [Independent review 04](work/HOST-INPUT-01/review-04.md)
 `39e176b489a5eb379567d5fdc6996e0dab686dfa` accepts H4 `3297b686f5934d0d52e46e30e2b2072c9f77ae4d`
 over payload C4 `09bab95d2b3e3b005b0f9fab2b17f876113c062e`. The [ledger](007-work-packets.md)
-records that decision at A `deb26ce1fca90dd4a4d8311c8be537575ada2069`; integration awaits the
-owner’s manual merge.
+records that decision at A `deb26ce1fca90dd4a4d8311c8be537575ada2069`.
 The [benchmark ledger](https://github.com/ArrokothI/benchmark/blob/7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed/docs/development/007-evidence-packets.md)
 was checked at its remote main `7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed`.
 
@@ -34,7 +34,7 @@ was checked at its remote main `7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed`.
 | K2.1 | [Accepted](work/K2.1/review-01.md) at H `67f4be7d`, [cleanup complete](work/K2.1/cleanup-01.md) and [integrated](work/K2.1/integration-01.md) at `fc845a3d` (PR #77). Owner closure remains unrecorded. |
 | K2.2a | [Operation contract accepted](work/K2.2/review-a-02.md) at H2 `5c038a6e`, [cleanup complete](work/K2.2/cleanup-01.md) and [integrated](work/K2.2/integration-01.md) at `7ccf588b` (PR #80). Owner closure remains unrecorded. |
 | K2.2b | [Authority and admission accepted](work/K2.2/review-b-03.md) at H3 `54557533`. [Cleanup complete](work/K2.2/cleanup-02.md). [Integrated](work/K2.2/integration-02.md) at `d4eabf78` (PR #83). Owner closure remains unrecorded. `next_release: none`. |
-| HOST-INPUT-01 | [Accepted](work/HOST-INPUT-01/review-04.md) at H4 `3297b686`; [cleanup complete](work/HOST-INPUT-01/cleanup-01.md); integration pending owner manual merge. `next_release: none`. Precedes K2.3 |
+| HOST-INPUT-01 | [Accepted](work/HOST-INPUT-01/review-04.md) at H4 `3297b686`; [cleanup complete](work/HOST-INPUT-01/cleanup-01.md); [integrated](work/HOST-INPUT-01/integration-01.md) at `38b0eea2` (PR #86). Owner closure remains unrecorded. `next_release: none`. Precedes K2.3 |
 | K1 / E1 | K1 is owner-closed. The K1 matrix had 12 passes, zero invariant violations and three declared exclusions recorded as REFUSED. K2.4 retains those schedules for K2/E2. |
 
 ## What has been achieved
@@ -49,7 +49,7 @@ on main drives the Kernel, and the legacy runtime runs behind one Execution Driv
 
 **Plain-data host inputs copied once at entry.** HOST-INPUT-01 answered whether the Kernel can stop
 caller and request objects from running host code or changing mid-decision without altering
-plain-data behavior. On the accepted branch, every public entry of `ExecutionCoordinator` and of
+plain-data behavior. On main, every public entry of `ExecutionCoordinator` and of
 the Effect-mode facade that takes host inputs (19 of 22 entries: 17 with refusal channels and 2
 scalar-only) copies them once as its first statement into frozen, branded Kernel-owned values before
 reading state or deciding, and private code accepts only those copies. Plain own-data literals and
@@ -65,9 +65,10 @@ and link to it from comments and records. Duplicating detailed refusal and cover
 across multiple files invited wording drift even when production behavior held.
 
 Status: independently [accepted](work/HOST-INPUT-01/review-04.md) at H4 `3297b686`,
-[cleanup](work/HOST-INPUT-01/cleanup-01.md) complete, and
+[cleanup](work/HOST-INPUT-01/cleanup-01.md) complete,
 [Packet verify](https://github.com/ArrokothI/arrokothi/actions/runs/49410160195) passed 24 of 24
-checks at C4; integration awaits the owner’s manual merge (`next_release: none`). Limits: the
+checks at C4, and PR #86 [integrated](work/HOST-INPUT-01/integration-01.md) it at `38b0eea2`
+(owner closure unrecorded; `next_release: none`). Limits: the
 no-host-code guarantee covers ordinary objects and detectable Proxies only — interceptor-backed
 objects and throwing descriptors stay outside it ([017](017-known-limitations.md) L-60). A
 verifiable Kernel-issued caller handle is deferred until callers cross a process boundary (L-59).
@@ -543,8 +544,8 @@ obligations. The plan is accepted, integrated and owner-closed; it implements no
 
 ## The next few steps
 
-The owner can now manually merge HOST-INPUT-01 on GitHub, verify the integration receipt, and
-discuss the result. Separate owner closure remains unrecorded for K2.1, K2.2a and K2.2b.
+The owner can now discuss the integrated entry-copy rules and remaining limits. Separate owner
+closure remains unrecorded for K2.1, K2.2a, K2.2b and HOST-INPUT-01.
 
 K2.3, which covers settlement, uncertainty and completion, follows HOST-INPUT-01 and remains
 unreleased (`next_release: none`).
