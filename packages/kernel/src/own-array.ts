@@ -11,10 +11,9 @@
  * leaves a hole under an inherited setter while advertising a longer list (K11-R6-STATE-02,
  * K11-R6-VAL-04).
  *
- * A caller can install exactly that accessor from inside a boundary observation — a `getPrototypeOf`
- * trap, a payload getter, or the `options.bound` getter — and `Array.prototype`'s own *properties*
- * are mutable even though the binding is not. Capturing more method references does not help: the
- * defect is in the operation, not in which function object performs it.
+ * An indexed accessor can already be present at entry. The historical dispatch example
+ * installed it from an options.bound getter, which the entry copy now refuses. Capturing
+ * method references cannot change the semantics of indexed assignment.
  *
  * ## The rule
  *
@@ -50,14 +49,11 @@
  * Capturing `Object.defineProperty` is not enough. Before the target's `[[DefineOwnProperty]]`
  * runs, the call converts its descriptor argument with `ToPropertyDescriptor`, and that conversion
  * reads the descriptor's `value`/`writable`/`enumerable`/`configurable`/`get`/`set` fields through
- * ordinary `[[Get]]` — which walks the descriptor's prototype chain. Every descriptor literal in
- * this module used to be an ordinary object, so a caller that installs an inherited `get` or `set`
- * field on `Object.prototype` from inside a boundary observation (a payload getter, the dispatch
- * `options.bound` getter) makes the next `defineAt` throw `TypeError: Cannot both specify
- * accessors and a value or writable attribute` — and an inherited getter *runs* inside the
- * supposedly hardened operation even when it does not throw. The symmetric half fails the same
- * way: reinstalling a saved accessor descriptor while `Object.prototype` carries an inherited
- * `value`/`writable` field throws as well.
+ * ordinary `[[Get]]` up the descriptor's prototype chain. Earlier descriptor literals
+ * inherited from Object.prototype. An inherited get or set could then make defineAt
+ * supply both data and accessor fields, causing a TypeError. Reinstalling an accessor
+ * descriptor under inherited value or writable fields had the symmetric problem.
+ * The dispatch tests install this pollution before entry and pass a plain bound.
  *
  * So no `defineProperty` call in this zone is ever handed an ordinary object. `defineData` builds
  * its descriptor on a null-prototype object, and `restoreDescriptor` copies a saved descriptor's

@@ -33,10 +33,10 @@ if (kind === 'shadow') {
   const request = payload => ({ creationKey: 'lex-1', scope: 'tenant-a', definitionRevision: 'def', runtimeContractRevision: 'runtime', progressCodec: 'codec', authorityContext: authority, initialInput: { kind: 'k', payload } });
   const firstRequest = request(firstBytes);
   let fired = false;
-  Object.defineProperty(firstRequest.initialInput, 'payload', { get() {
-    if (mode === 'hop' && !fired) { fired = true; vm.runInThisContext(scripts.JSON); }
-    return firstBytes;
-  } });
+  // HOST-INPUT-01: the entry copy refuses an accessor before calling it, so no host code runs inside the call.
+  // The hop fires after the core loads and before creation, over an own data payload.
+  if (mode === 'hop') { fired = true; vm.runInThisContext(scripts.JSON); }
+
   const summarize = result => result.ok
     ? { ok: true, executionId: result.value.executionId, replayed: result.value.replayed }
     : { ok: false, classification: result.error.classification };

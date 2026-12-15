@@ -35,9 +35,6 @@ export const ACCESS_INVENTORY: readonly InventoryEntry[] = [
   { file: "canonical-bytes.ts", kind: "dynamic", mode: "read", text: "(value as { readonly [key: string]: BoundaryValue })[key]", count: 1, reason: "encoder consumes only frozen parse-owned records and a key from Object.keys of that same record" },
   { file: "envelope.ts", kind: "spread", mode: "read", text: "...problem", count: 1, reason: "identityTextIssue returns a frozen own-data issue made by the core" },
   // coordinator.ts
-  { file: "coordinator.ts", kind: "assertion", mode: "introduce", text: "initialObserved as InputContent", count: 1, reason: "an observed caller value already checked to be a non-null object; acceptInputContent reads it only through observeField (its parameter is an envelope seed below)" },
-  { file: "coordinator.ts", kind: "index", mode: "read", text: "controls[index]", count: 1, bounded: true, reason: "the trusted host's controlScopes list (DEC-8 host contract), read below its own length" },
-  { file: "coordinator.ts", kind: "index", mode: "read", text: "cancels[index]", count: 1, bounded: true, reason: "the trusted host's cancelScopes list (K1.3, the same host contract as controlScopes), read below its own length" }, { file: "coordinator.ts", kind: "index", mode: "read", text: "approves[index]", count: 1, bounded: true, reason: "the trusted host's approveScopes list (K2.2b, owner choice B-01 Q6; the same host contract as cancelScopes), read below its own length" },
   { file: "coordinator.ts", kind: "index", mode: "read", text: "scalars[scalarIndex]", count: 1, bounded: true, reason: KERNEL_LIST },
   { file: "coordinator.ts", kind: "spread", mode: "read", text: "...already.decision", count: 1, reason: "the frozen Kernel-built decision retained for replay" },
   { file: "coordinator.ts", kind: "spread", mode: "read", text: "...decision", count: 1, reason: "#accept's frozen Kernel-built decision" },
@@ -54,9 +51,13 @@ export const ACCESS_INVENTORY: readonly InventoryEntry[] = [
   { file: "envelope.ts", kind: "optional", mode: "read", text: 'PrimordialGetOwnPropertyDescriptor(issue, "occurrences")?.value', count: 3, reason: "descriptor of a Kernel-built issue's own data field (or none): a data descriptor owns `value`" },
   { file: "envelope.ts", kind: "optional", mode: "read", text: 'PrimordialGetOwnPropertyDescriptor(issue, "root")?.value', count: 1, reason: "same: Kernel-built issue, data field" },
   { file: "envelope.ts", kind: "spread", mode: "read", text: "...issue", count: 1, reason: "a Kernel-built issue record" },
+  // host-input.ts and host-marker.ts (HOST-INPUT-01)
+  { file: "host-marker.ts", kind: "assertion", mode: "introduce", text: "value as ScalarMarker", count: 1, reason: "markerOf: only a non-Proxy object whose prototype is the module's frozen, unexported marker prototype, which only scalar() sets on the frozen marker it builds" },
+  { file: "host-input.ts", kind: "envelope", mode: "escape", text: "return value;", count: 1, reason: "holderOf returns a non-Proxy holder only to lookup, which passes it to Object.getOwnPropertyDescriptor and Object.getPrototypeOf and to nothing else" },
+  { file: "host-input.ts", kind: "envelope", mode: "escape", text: "typeof value === \"string\" ? value : \"\"", count: 1, reason: "targetOf: a positional Execution ID is kept only when it is a primitive string, which owns no host code; anything else becomes the empty string" },
   // identity.ts
   { file: "identity.ts", kind: "dynamic", mode: "read", text: "BOUNDARY_PREFIX[boundary]", count: 1, reason: "module-private literal owning every ReceiptBoundary key; `boundary` is always a Kernel literal" },
-  { file: "identity.ts", kind: "index", mode: "read", text: "caller.scopes[index]", count: 1, bounded: true, reason: "the trusted host's scopes list (host contract), read below its own length" },
+  { file: "identity.ts", kind: "index", mode: "read", text: "scopes[index]", count: 1, bounded: true, reason: "scanScopes: the entry copy's own frozen list of strings (HOST-INPUT-01), or a list a host passes to the public mayReachScope helper, read below its own length" },
   { file: "identity.ts", kind: "index", mode: "read", text: "parts[index]", count: 1, bounded: true, reason: "a Kernel array literal of identity parts, read below its length" },
   // lifecycle.ts
   { file: "lifecycle.ts", kind: "index", mode: "read", text: "TERMINAL_STATES[index]", count: 1, bounded: true, reason: "a module-private frozen literal, read below its length" },
@@ -78,9 +79,10 @@ export const ACCESS_INVENTORY: readonly InventoryEntry[] = [
 
 /**
  * Parameters that receive caller-owned envelopes although they are not public-method parameters,
- * because an inventoried assertion hands them one: `name#index`.
+ * because an inventoried assertion hands them one: `name#index`. HOST-INPUT-01 removed the one entry,
+ * `acceptInputContent#0`: the reader now takes the entry copy (`CopiedInputContent`), never a host value.
  */
-export const EXTRA_ENVELOPE_PARAMETERS: readonly string[] = ["acceptInputContent#0"];
+export const EXTRA_ENVELOPE_PARAMETERS: readonly string[] = [];
 
 /** Calls into code outside the zone, by `foreignCallKey`. Each may run arbitrary code and reenter. */
 export const FOREIGN_CALLS: ReadonlyMap<string, string> = new Map([
@@ -99,16 +101,16 @@ export const FOREIGN_CALLS: ReadonlyMap<string, string> = new Map([
   // accessor its static block built. The analysis cannot resolve a call through that record, so it is
   // treated conservatively as foreign; the callees are the coordinator's own methods.
   ["createTestEffectCoordinator access.install(coordinator, configuration.adapter, configuration.contracts, limit as number)", "the coordinator's own #installEffects, through its static accessor"],
-  ["createTestEffectCoordinator access.inspect(coordinator, caller, executionId)", "the coordinator's own #inspectEffects, through its static accessor"],
+  ["createTestEffectCoordinator access.inspect(coordinator, copied.actor, copied.target)", "the coordinator's own #inspectEffects, through its static accessor"],
   ["createTestEffectCoordinator access.pending(coordinator)", "the coordinator's own #pendingEffects, through its static accessor"],
-  ["createTestEffectCoordinator access.attempt(coordinator, owner, key)", "the coordinator's own #attemptEffect, through its static accessor"],
+  ["createTestEffectCoordinator access.attempt(coordinator, owner, copied.given)", "the coordinator's own #attemptEffect, through its static accessor"],
   // K2.2b (design B-01 §1.1): the policy, consent, withdrawal and dispatch-claim controls, the same way.
   ["createTestEffectCoordinator access.claim(coordinator)", "the coordinator's own #claimDispatch, through its static accessor"],
-  ["createTestEffectCoordinator access.addRule(coordinator, rule)", "the coordinator's own #addPolicyRule, through its static accessor"],
-  ["createTestEffectCoordinator access.removeRule(coordinator, scope, ruleId)", "the coordinator's own #removePolicyRule, through its static accessor"],
-  ["createTestEffectCoordinator access.policy(coordinator, scope)", "the coordinator's own #inspectPolicy, through its static accessor"],
-  ["createTestEffectCoordinator access.consent(coordinator, approver, request)", "the coordinator's own #decideConsent, through its static accessor"],
-  ["createTestEffectCoordinator access.withdraw(coordinator, caller, key)", "the coordinator's own #withdrawEffect, through its static accessor"],
+  ["createTestEffectCoordinator access.addRule(coordinator, copied.given)", "the coordinator's own #addPolicyRule, through its static accessor"],
+  ["createTestEffectCoordinator access.removeRule(coordinator, copied)", "the coordinator's own #removePolicyRule, through its static accessor"],
+  ["createTestEffectCoordinator access.policy(coordinator, copied)", "the coordinator's own #inspectPolicy, through its static accessor"],
+  ["createTestEffectCoordinator access.consent(coordinator, copied.actor, copied.given)", "the coordinator's own #decideConsent, through its static accessor"],
+  ["createTestEffectCoordinator access.withdraw(coordinator, copied.actor, copied.given)", "the coordinator's own #withdrawEffect, through its static accessor"],
 ]);
 
 /**
@@ -147,13 +149,17 @@ export const OPERATIONAL_MUTATIONS: ReadonlyMap<string, string> = new Map([
 /**
  * K2.2b: the static accessor's calls of declared planners that run no code outside the zone. Each changes
  * accepted state only through its own hand-over, which `control-commits.test.ts` checks as a planner; the
- * delegation itself writes nothing. (A planner that observes caller values is foreign to the analysis and
- * is not reported in the first place.)
+ * delegation itself writes nothing. (A planner that observes caller values or calls a port is foreign to
+ * the analysis and is not reported in the first place.)
  */
 export const ACCESSOR_PLANNERS: ReadonlyMap<string, string> = new Map([
   ["coordinator.#claimDispatch", "the host's dispatch claim (design B-01 §1.6), the planner #claimDispatch"],
   ["coordinator.#addPolicyRule", "the host's policy addition (design B-01 §1.3), the planner #addPolicyRule"],
   ["coordinator.#removePolicyRule", "the host's policy removal (design B-01 §1.3), the planner #removePolicyRule"],
+  // HOST-INPUT-01: these two read only the facade's entry copies now, so no caller code runs in them and
+  // the analysis sees their delegation; each is checked as a planner like the three above.
+  ["coordinator.#decideConsent", "the approver's consent decision (design B-01 §1.5), the planner #decideConsent"],
+  ["coordinator.#withdrawEffect", "the caller's withdrawal (design B-01 §1.5), the planner #withdrawEffect"],
 ]);
 
 export const getterReads = (): Set<string> =>

@@ -425,17 +425,27 @@ describe("owner choice 01 (D01-CHK-06): the Driver is asked to cancel, never awa
 });
 
 describe("K13-A15 reentrant host code is ordered before the decision that ran it", () => {
-  test("a cancelScopes getter that completes the exchange: the cancellation then reports COMPLETED", () => {
+  // HOST-INPUT-01 (design 01 §4, K13-A15): the getter is refused at entry before it runs (the refusal row);
+  // the serial twin completes the exchange first, then cancels with a plain caller.
+  test("a cancelScopes getter is refused at entry; completing first, the cancellation then reports COMPLETED", () => {
     const opened = created();
     const exchange = dispatch(opened);
-    const who = {
+    const before = view(opened);
+    let reads = 0;
+    const getter = {
       namespace: "operator",
       scopes: ["tenant-a"],
       get cancelScopes(): readonly string[] {
+        reads += 1;
         accepted(submitNext(opened, exchange, { step: "complete", result: { done: true } }));
         return ["tenant-a"];
       },
     } as AuthenticatedCaller;
+    assert.deepEqual(refused(cancel(opened, getter)), { classification: "malformed_value", reason: "host input caller.cancelScopes is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(reads, 0);
+    assert.deepEqual(view(opened), before);
+    accepted(submitNext(opened, exchange, { step: "complete", result: { done: true } }));
+    const who: AuthenticatedCaller = { namespace: "operator", scopes: ["tenant-a"], cancelScopes: ["tenant-a"] };
     const answer = accepted(cancel(opened, who));
     assert.equal(answer.changed, false);
     assert.equal(answer.state, "COMPLETED");

@@ -9,6 +9,12 @@
  * change and its history record. These cases keep the review's 22-case matrix, its mutable foreign
  * reference and both safe clear paths as maintained oracles (amendment 02, contract revision 7).
  *
+ * HOST-INPUT-01 (design 01 §4, §8.9): the entry copy refuses a control request's own getter before it runs,
+ * so for the control transitions the review's install point no longer exists. The matrix keeps its oracle
+ * with the pollution installed immediately before entry (`beforeCall`), with the same four arms; the getter
+ * schedule itself becomes the refusal rows at the end of this file. The Outcome part (`outcome-end`) is the
+ * Runtime envelope's, outside the release, and keeps its install point inside observation.
+ *
  * The expected facts are derived from `state.md` (recovery decisions are Execution History),
  * `evidence.md` (authenticated recorded commands; immutable retained evidence), K1.2-DEC-18 and
  * C13 (no prototype consulted after the first caller observation), never from the implementation.
@@ -131,7 +137,7 @@ interface Hooks {
   /** Runs inside the observed `activationId` getter: permitted caller code during observation. */
   readonly duringObservation?: (kernel: ExecutionCoordinator, retry: () => unknown) => void;
   /** Runs immediately before the control call: residue left behind by an earlier observation. */
-  readonly beforeCall?: () => void;
+  readonly beforeCall?: (kernel: ExecutionCoordinator, retry: () => unknown) => void;
   /** Always runs after the call, whatever happened. */
   readonly cleanup: () => void;
 }
@@ -162,18 +168,22 @@ function drive(transition: Transition, label: string, hooks: Hooks): Row {
     return open.activationId;
   };
   const available = transition === "code-clear" ? AVAILABLE : transition === "code-update" ? MISSING_CODEC : MISSING_DEFINITION;
-  const request = {
-    get activationId(): string {
-      return observe();
-    },
-    writerEpoch: 1,
-    diagnostic: "unclassifiable",
-    available,
-  };
+  // HOST-INPUT-01: only a row that installs during observation gives the control request its getter.
+  const request =
+    hooks.duringObservation === undefined
+      ? { activationId: open.activationId, writerEpoch: 1, diagnostic: "unclassifiable", available }
+      : {
+          get activationId(): string {
+            return observe();
+          },
+          writerEpoch: 1,
+          diagnostic: "unclassifiable",
+          available,
+        };
   let answer: Row["answer"];
   let thrown: unknown;
   try {
-    hooks.beforeCall?.();
+    hooks.beforeCall?.(kernel, retry);
     if (transition === "protocol-enter") answer = kernel.reportProtocolFailure(author, executionId, request);
     else if (transition === "takeover-clear") answer = kernel.requestTakeover(author, executionId, request);
     else if (transition === "outcome-end") {
@@ -189,15 +199,18 @@ function drive(transition: Transition, label: string, hooks: Hooks): Row {
   return { thrown, answer, before, after, activationId: open.activationId };
 }
 
-/** Review 09's four arms over the inherited `resultingEpoch`: none, data, throwing and reentrant. */
+/**
+ * Review 09's four arms over the inherited `resultingEpoch`: none, data, throwing and reentrant. The Outcome
+ * end installs during envelope observation; the control transitions, whose request getter the copy refuses,
+ * install immediately before entry.
+ */
 function runCase(transition: Transition, mode: Mode, value: unknown = 777): Row & { readonly reads: number; readonly nested: unknown } {
   let reads = 0;
   let nested: unknown;
   const remove = (): void => {
     delete (Object.prototype as Record<string, unknown>)["resultingEpoch"];
   };
-  const row = drive(transition, mode, {
-    duringObservation: (_kernel, retry) => {
+  const install = (_kernel: ExecutionCoordinator, retry: () => unknown): void => {
       if (mode === "control") return;
       const descriptor = Object.create(null) as PropertyDescriptor;
       descriptor.configurable = true;
@@ -212,9 +225,8 @@ function runCase(transition: Transition, mode: Mode, value: unknown = 777): Row 
         };
       }
       Object.defineProperty(Object.prototype, "resultingEpoch", descriptor);
-    },
-    cleanup: remove,
-  });
+  };
+  const row = drive(transition, mode, transition === "outcome-end" ? { duringObservation: install, cleanup: remove } : { beforeCall: install, cleanup: remove });
   return { ...row, reads, nested };
 }
 
@@ -346,6 +358,7 @@ describe("K12C1-R9-HISTORY-01 no record field name is answered by Object.prototy
           }
         };
         let installed = false;
+        const refused = timing === "during observation" && transition !== "outcome-end";
         const row = drive(transition, `every-field/${timing}`, {
           ...(timing === "during observation"
             ? { duringObservation: () => {
@@ -358,10 +371,48 @@ describe("K12C1-R9-HISTORY-01 no record field name is answered by Object.prototy
               } }),
           cleanup: removeAll,
         });
-        assert.ok(installed, "the pollution was really installed");
         assert.equal(reads, 0, "no Kernel read reached any inherited record field");
+        if (refused) {
+          // HOST-INPUT-01: the request getter that would install is refused before it runs.
+          assert.equal(installed, false, "the request getter never ran");
+          assertRefused(transition, row);
+          return;
+        }
+        assert.ok(installed, "the pollution was really installed");
         assertIntended(transition, row);
       });
     }
+  }
+});
+
+/** HOST-INPUT-01: the §2.4 answer for a control request's getter, with nothing recorded. */
+function assertRefused(transition: Transition, row: Row): void {
+  const parameter = transition === "protocol-enter" ? "report" : "request";
+  assert.equal(row.thrown, undefined);
+  assert.deepEqual(row.answer, {
+    ok: false,
+    error: {
+      classification: "malformed_value",
+      reason: `host input ${parameter}.activationId is an accessor; the Kernel accepts plain data only`,
+      position: 0,
+      executionId: null,
+    },
+  });
+  assert.deepEqual(row.after, row.before, "nothing is recorded");
+}
+
+describe("HOST-INPUT-01: a control request's own getter is refused before it runs", () => {
+  for (const transition of TRANSITIONS.filter((candidate) => candidate !== "outcome-end")) {
+    test(`${transition}: the review-09 install point is refused with zero getter calls`, () => {
+      let calls = 0;
+      const row = drive(transition, "refused", {
+        duringObservation: () => {
+          calls += 1;
+        },
+        cleanup: () => undefined,
+      });
+      assert.equal(calls, 0, "the getter never ran");
+      assertRefused(transition, row);
+    });
   }
 });

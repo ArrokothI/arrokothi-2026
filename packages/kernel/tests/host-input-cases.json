@@ -1,0 +1,539 @@
+{
+  "version": 1,
+  "packet": "HOST-INPUT-01",
+  "design": "docs/development/work/HOST-INPUT-01/design-01.md as amended at 68e4593d for owner choice 01 and design check 01 (HI01-CHK-01 to -10)",
+  "written": "Committed before the runner and before any product change. Rows marked 'unchanged from base' were observed on the base; every other observation is predicted from the amended design. Rows R2-* were added for round 2 (design 02) before their runners, at the commit that also adds host-input-reads.json.",
+  "fixtures": {
+    "F0": "as admission-cases.json F0: the Effect-mode kit coordinator; Execution E (tenant-a) created by author, first exchange dispatched, Outcome accepted at 3 proposing p0; rule allow-report (version 1); E is READY, has no refusal, and the next acceptance position is 4",
+    "F1": "F0 plus rule needs-consent (version 2)",
+    "FO": "the kit coordinator; Execution E created by author and its first exchange dispatched at writer epoch 1; no Outcome",
+    "FC": "the kit coordinator; Execution E created by author, not dispatched",
+    "FA": "F0 plus Execution Ea in scope a, created by {namespace app-a, scopes [a]}",
+    "FH": "F0 plus Execution Eb in scope tenant-b, created by {namespace app-b, scopes [tenant-b]}; author cannot see Eb",
+    "author": "namespace app-a, scopes [tenant-a], controlScopes [tenant-a], cancelScopes [tenant-a]",
+    "approver": "author plus approveScopes [tenant-a]",
+    "counting": "a Proxy handler that defines every trap, counts each call and forwards to Reflect; a counting getter or setter counts each call"
+  },
+  "grammar": {
+    "fields": "the fields each row lists, in its order",
+    "ans": "refused:<classification>@<position>/<E | Eb | -, the Execution ID>[<reason>] for a Result refusal; threw:<constructor>[<message>]; accepted:<state> for inspect; wd@<pos>, approve@<pos> and the other admission-cases.json texts; unknown[<reason>] for fireTimer; a bare attempt reason; a policy change as in admission-cases.json",
+    "reads": "getter, setter and trap calls made by the call",
+    "state": "same: the Execution's version, nextAcceptancePosition and nextRefusalPosition, tenant-a's policy version, the dispatch epoch, pendingEffects() and pendingTimers() are unchanged by the call. refused+1: one refusal was recorded: nextRefusalPosition and the Execution's version each advanced by one, and nothing else changed. changed: anything else",
+    "next": "the acceptance position of a probe input submitted to E after the call; '-' when the fixture is not probed",
+    "by": "the record's approver or withdrawer namespace; '-' when nothing is recorded",
+    "equals-unmutated": "yes when the answer, records, receipt, epoch, grant and deliveries are deep-equal to the same run whose callback or getter changes nothing"
+  },
+  "rows": {
+    "HI3-consent-frozen": {
+      "criterion": "HI-3",
+      "setup": "F1",
+      "call": "decideConsent(<Object.freeze of a literal with every member, values of approver>, {p0, kit contract, approve})",
+      "expect": "accepted as a plain caller; the record names app-a",
+      "observation": "ans=approve@4; by=app-a; reads=0; state=changed; next=5"
+    },
+    "HI3-withdraw-frozen": {
+      "criterion": "HI-3",
+      "setup": "F0",
+      "call": "withdrawEffect(<Object.freeze of a literal with every member, values of author>, p0)",
+      "expect": "accepted as a plain caller; the record names app-a",
+      "observation": "ans=wd@4; by=app-a; reads=0; state=changed; next=5"
+    },
+    "HI3-consent-literal": {
+      "criterion": "HI-3",
+      "setup": "F1",
+      "call": "decideConsent(<an unfrozen literal with every member, values of approver>, {p0, kit contract, approve})",
+      "expect": "accepted as a plain caller; the record names app-a",
+      "observation": "ans=approve@4; by=app-a; reads=0; state=changed; next=5"
+    },
+    "HI3-withdraw-literal": {
+      "criterion": "HI-3",
+      "setup": "F0",
+      "call": "withdrawEffect(<an unfrozen literal with every member, values of author>, p0)",
+      "expect": "accepted as a plain caller; the record names app-a",
+      "observation": "ans=wd@4; by=app-a; reads=0; state=changed; next=5"
+    },
+    "HI3-consent-class": {
+      "criterion": "HI-3",
+      "setup": "F1",
+      "call": "decideConsent(<an instance of a class whose constructor assigns every member, values of approver>, {p0, kit contract, approve})",
+      "expect": "accepted as a plain caller; the record names app-a",
+      "observation": "ans=approve@4; by=app-a; reads=0; state=changed; next=5"
+    },
+    "HI3-withdraw-class": {
+      "criterion": "HI-3",
+      "setup": "F0",
+      "call": "withdrawEffect(<an instance of a class whose constructor assigns every member, values of author>, p0)",
+      "expect": "accepted as a plain caller; the record names app-a",
+      "observation": "ans=wd@4; by=app-a; reads=0; state=changed; next=5"
+    },
+    "HI3-consent-getter": {
+      "criterion": "HI-3",
+      "setup": "F1",
+      "call": "decideConsent(<an instance of a class that assigns scopes and the power lists in its constructor and declares a counting namespace getter on its prototype, values of approver>, {p0, kit contract, approve})",
+      "expect": "refused at entry; no getter or trap runs and nothing is recorded",
+      "observation": "ans=refused:malformed_value@0/-[host input approver.namespace is inherited; the Kernel accepts plain data only]; by=-; reads=0; state=same; next=4"
+    },
+    "HI3-withdraw-getter": {
+      "criterion": "HI-3",
+      "setup": "F0",
+      "call": "withdrawEffect(<an instance of a class that assigns scopes and the power lists in its constructor and declares a counting namespace getter on its prototype, values of author>, p0)",
+      "expect": "refused at entry; no getter or trap runs and nothing is recorded",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is inherited; the Kernel accepts plain data only]; by=-; reads=0; state=same; next=4"
+    },
+    "HI3-consent-proxy": {
+      "criterion": "HI-3",
+      "setup": "F1",
+      "call": "decideConsent(<a counting Proxy over a literal with every member, values of approver>, {p0, kit contract, approve})",
+      "expect": "refused at entry; no getter or trap runs and nothing is recorded",
+      "observation": "ans=refused:malformed_value@0/-[host input approver is a Proxy; the Kernel accepts plain data only]; by=-; reads=0; state=same; next=4"
+    },
+    "HI3-withdraw-proxy": {
+      "criterion": "HI-3",
+      "setup": "F0",
+      "call": "withdrawEffect(<a counting Proxy over a literal with every member, values of author>, p0)",
+      "expect": "refused at entry; no getter or trap runs and nothing is recorded",
+      "observation": "ans=refused:malformed_value@0/-[host input caller is a Proxy; the Kernel accepts plain data only]; by=-; reads=0; state=same; next=4"
+    },
+    "HI3-consent-inherited": {
+      "criterion": "HI-3",
+      "setup": "F1",
+      "call": "decideConsent(<Object.create of a literal with every member, values of approver>, {p0, kit contract, approve})",
+      "expect": "refused at entry; no getter or trap runs and nothing is recorded",
+      "observation": "ans=refused:malformed_value@0/-[host input approver.namespace is inherited; the Kernel accepts plain data only]; by=-; reads=0; state=same; next=4"
+    },
+    "HI3-withdraw-inherited": {
+      "criterion": "HI-3",
+      "setup": "F0",
+      "call": "withdrawEffect(<Object.create of a literal with every member, values of author>, p0)",
+      "expect": "refused at entry; no getter or trap runs and nothing is recorded",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is inherited; the Kernel accepts plain data only]; by=-; reads=0; state=same; next=4"
+    },
+    "C01-options-callable-proxy": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "FC",
+      "call": "dispatch(author, E, a counting Proxy over a function)",
+      "expect": "the Proxy check runs before the options gate",
+      "observation": "ans=refused:malformed_value@0/-[host input options is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=-"
+    },
+    "C01-available-revoked-proxy": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, {activationId, available: a revoked Proxy})",
+      "expect": "a revoked Proxy is refused before the available gate, without a TypeError",
+      "observation": "ans=refused:malformed_value@0/-[host input request.available is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C01-available-array-proxy": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, {activationId, available: a counting Proxy over []})",
+      "expect": "an array Proxy is refused before the available gate",
+      "observation": "ans=refused:malformed_value@0/-[host input request.available is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C01-initial-callable-proxy": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "createExecution(author, <valid request; initialInput: a counting Proxy over a function>)",
+      "expect": "a callable Proxy is refused before the initialInput gate",
+      "observation": "ans=refused:malformed_value@0/-[host input request.initialInput is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C01-caller-proxy-prototype": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "inspect(Object.create(a counting Proxy over {}), E)",
+      "expect": "the prototype walk stops at the Proxy before asking it anything",
+      "observation": "ans=refused:malformed_value@0/-[host input caller has a Proxy prototype; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C01-caller-proxy-prototype-all-own": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "inspect(<author's four members, own data, prototype a counting Proxy>, E)",
+      "expect": "own members end the walk, so the Proxy prototype is never consulted",
+      "observation": "ans=accepted:READY; reads=0; state=same; next=4"
+    },
+    "C01-setter-only": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "inspect(<author with cancelScopes a counting setter and no getter>, E)",
+      "expect": "a setter alone is an accessor, refused even though inspect does not use cancelScopes",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.cancelScopes is an accessor; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C01-hole-counting-getter": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "inspect(<author with scopes a length-2 array, index 0 a hole, index 1 tenant-a, whose prototype has a counting getter at 0>, E)",
+      "expect": "own indices only: the hole is refused and the prototype getter never runs",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.scopes[0] is a list with a hole; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C01-dense-proxy-prototype-list": {
+      "criterion": "HI-2/CHK-01",
+      "setup": "F0",
+      "call": "inspect(<author with scopes [tenant-a] whose prototype is a counting Proxy>, E)",
+      "expect": "a dense array is copied from its own indices; its Proxy prototype is never touched",
+      "observation": "ans=accepted:READY; reads=0; state=same; next=4"
+    },
+    "C01-vm-global": {
+      "criterion": "HI-2/CHK-01 limit",
+      "setup": "F0",
+      "call": "inspect(<the global of a vm context whose sandbox is a counting Proxy over author's four members>, E)",
+      "expect": "documents the 017 limit on the pinned Node: the global is not a Proxy to util.types.isProxy, and a descriptor query runs the sandbox's traps",
+      "observation": "ans=accepted:READY; traps-ran=yes; state=same; next=4"
+    },
+    "C02-available-array": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, {activationId, available: []})",
+      "expect": "unchanged from base: one available issue",
+      "observation": "ans=refused:malformed_value@1/E[recovery request is not acceptable: available unsupported_form]; reads=0; state=refused+1; next=4"
+    },
+    "C02-available-empty": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, {activationId, available: {}})",
+      "expect": "unchanged from base: three missing_field issues",
+      "observation": "ans=refused:malformed_value@1/E[recovery request is not acceptable: available.definitionRevisions missing_field; available.runtimeContractRevisions missing_field; available.progressCodecs missing_field]; reads=0; state=refused+1; next=4"
+    },
+    "C02-available-own-undefined": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, {activationId, available: {each list own undefined}})",
+      "expect": "unchanged from base: an observed undefined stays undefined",
+      "observation": "ans=refused:malformed_value@1/E[recovery request is not acceptable: available.definitionRevisions missing_field; available.runtimeContractRevisions missing_field; available.progressCodecs missing_field]; reads=0; state=refused+1; next=4"
+    },
+    "C02-available-bad-roots": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, {activationId, available: {definitionRevisions: 1, runtimeContractRevisions: \"x\", progressCodecs: null}})",
+      "expect": "unchanged from base: every bad root, in order",
+      "observation": "ans=refused:malformed_value@1/E[recovery request is not acceptable: available.definitionRevisions unsupported_form; available.runtimeContractRevisions unsupported_form; available.progressCodecs unsupported_form]; reads=0; state=refused+1; next=4"
+    },
+    "C02-available-malformed-bytes": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, {activationId, available: {definitionRevisions: bytes [123], runtimeContractRevisions: bytes of [\"runtime-contract@1\"], progressCodecs: bytes [255]}})",
+      "expect": "unchanged from base: bytes parse at today's point and order",
+      "observation": "ans=refused:malformed_value@1/E[recovery request is not acceptable: available.definitionRevisions invalid_json; available.progressCodecs invalid_utf8]; reads=0; state=refused+1; next=4"
+    },
+    "C02-initial-function": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "createExecution(author, <valid request; initialInput: a function>)",
+      "expect": "unchanged from base: a function is not a record here",
+      "observation": "ans=refused:malformed_value@0/-[creation content is not an acceptable boundary value: initialInput unsupported_form]; reads=0; state=same; next=4"
+    },
+    "C02-initial-null": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "createExecution(author, <valid request; initialInput: null>)",
+      "expect": "unchanged from base",
+      "observation": "ans=refused:malformed_value@0/-[creation content is not an acceptable boundary value: initialInput unsupported_form]; reads=0; state=same; next=4"
+    },
+    "C02-payload-proxy": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "submitInput(author, {destination E, requestKey x, kind application.note, payload: a counting Proxy over bytes})",
+      "expect": "a Proxy at a byte root is a content refusal at today's point, not a copy refusal",
+      "observation": "ans=refused:malformed_value@1/E[input content is not an acceptable boundary value: payload unsupported_form]; reads=0; state=refused+1; next=4"
+    },
+    "C02-authority-proxy": {
+      "criterion": "HI-4/CHK-02",
+      "setup": "F0",
+      "call": "createExecution(author, <valid request; authorityContext: a counting Proxy over bytes>)",
+      "expect": "a Proxy at a byte root is a content refusal at today's point",
+      "observation": "ans=refused:malformed_value@0/-[creation content is not an acceptable boundary value: authorityContext unsupported_form]; reads=0; state=same; next=4"
+    },
+    "C02-bytes-owned": {
+      "criterion": "CHK-02",
+      "setup": "none",
+      "call": "copyByteRoot(host bytes of {\"a\":1}); overwrite the host array with the bytes of {\"a\":2}; parseCopiedBytes",
+      "expect": "the intermediate copy owns its bytes",
+      "observation": "parsed={\"a\":1}; host-changed=yes"
+    },
+    "C03-remove-scope-proxy": {
+      "criterion": "HI-4/CHK-03",
+      "setup": "F0",
+      "call": "removePolicyRule(a counting Proxy, \"allow-report\")",
+      "expect": "unchanged from base; no trap",
+      "observation": "ans=refused invalid_text @scope ver=1; reads=0"
+    },
+    "C03-remove-scope-number": {
+      "criterion": "HI-4/CHK-03",
+      "setup": "F0",
+      "call": "removePolicyRule(7, \"allow-report\")",
+      "expect": "unchanged from base",
+      "observation": "ans=refused invalid_text @scope ver=1; reads=0"
+    },
+    "C03-remove-ruleId-object": {
+      "criterion": "HI-4/CHK-03",
+      "setup": "F0",
+      "call": "removePolicyRule(\"tenant-a\", <an object with a counting toString>)",
+      "expect": "unchanged from base; toString never runs",
+      "observation": "ans=refused invalid_text @ruleId ver=1; reads=0"
+    },
+    "C03-inspect-scope-proxy": {
+      "criterion": "HI-4/CHK-03",
+      "setup": "F0",
+      "call": "inspectPolicy(a counting Proxy)",
+      "expect": "unchanged from base: RangeError, no trap",
+      "observation": "ans=threw:RangeError[scope must be identity text]; reads=0"
+    },
+    "C03-inspect-scope-surrogate": {
+      "criterion": "HI-4/CHK-03",
+      "setup": "F0",
+      "call": "inspectPolicy(\"\\ud800\")",
+      "expect": "unchanged from base",
+      "observation": "ans=threw:RangeError[scope must be identity text]; reads=0"
+    },
+    "TK-HOLD-NS": {
+      "criterion": "CHK-05",
+      "setup": "FO, then reportProtocolFailure(X, E, {activationId, writerEpoch 1, diagnostic \"x\"}) with X a plain unfrozen caller {namespace A, scopes, controlScopes [tenant-a]}",
+      "call": "requestTakeover(X, E, {activationId, writerEpoch 1}); the Driver's isSafeToReplace sets X.namespace = \"B\" and returns true",
+      "expect": "both hold records name A; the answer, epoch, grant, deliveries, receipt and history equal a run whose isSafeToReplace changes nothing (base: entered A, cleared_by_takeover B)",
+      "observation": "holds=A,A; callback=1; equals-unmutated=yes"
+    },
+    "TK-REQ-MUT": {
+      "criterion": "CHK-05",
+      "setup": "FO, protocol-failure hold entered by author",
+      "call": "requestTakeover(author, E, R) with R plain and unfrozen; isSafeToReplace rewrites R.activationId and R.writerEpoch and returns true",
+      "expect": "the decision uses the entry values",
+      "observation": "callback=1; equals-unmutated=yes"
+    },
+    "OUT-ID-SCOPES": {
+      "criterion": "CHK-05",
+      "setup": "FO",
+      "call": "submitOutcome(X, <envelope of the open exchange whose executionId getter sets X.scopes = []>, grant); X a plain caller {namespace A, scopes, controlScopes [tenant-a]}",
+      "expect": "visibility uses the entry scopes (base: unknown_destination)",
+      "observation": "getter=1; equals-unmutated=yes"
+    },
+    "OUT-NS-LATE-GETTER": {
+      "criterion": "CHK-05",
+      "setup": "FO, then a code hold (recoverExecution with empty lists) and a protocol-failure hold, both by author",
+      "call": "submitOutcome(X, <envelope with a later member getter that sets X.namespace = \"B\">, grant); X as OUT-ID-SCOPES",
+      "expect": "both hold-ending records carry the entry namespace (base: B, B)",
+      "observation": "ended=A,A; mutated=1; equals-unmutated=yes"
+    },
+    "OUT-NS-LATE-CLOCK": {
+      "criterion": "CHK-05",
+      "setup": "as OUT-NS-LATE-GETTER, with a clock whose next read during submitOutcome sets X.namespace = \"B\"",
+      "call": "submitOutcome(X, <plain envelope>, grant)",
+      "expect": "both hold-ending records carry the entry namespace",
+      "observation": "ended=A,A; mutated=1; equals-unmutated=yes"
+    },
+    "ATTR-LATE": {
+      "criterion": "CHK-05",
+      "setup": "F1",
+      "call": "decideConsent(X approve) and withdrawEffect(X, p0) with X a plain unfrozen approver {namespace A}; then X.namespace = \"B\" and X.scopes = []; repeat both with approver and author; cancelExecution(Y) with Y {namespace C, cancel power}, then Y.namespace = \"D\"",
+      "expect": "views keep the entry namespaces; repeats return the original records",
+      "observation": "answers=approve@4|wd@5|repeat:approve@4|wd-repeat@5|cancelled@6; attribution=A/A/C"
+    },
+    "C07-proxy-request-visible": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "recoverExecution(author, E, a counting Proxy)",
+      "expect": "the copy answers first",
+      "observation": "ans=refused:malformed_value@0/-[host input request is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-proxy-request-hidden": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "FH",
+      "call": "recoverExecution(author, Eb, a counting Proxy)",
+      "expect": "identical to the visible target",
+      "observation": "ans=refused:malformed_value@0/-[host input request is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-proxy-request-missing": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "recoverExecution(author, \"execution-missing\", a counting Proxy)",
+      "expect": "identical to the visible target",
+      "observation": "ans=refused:malformed_value@0/-[host input request is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-proxy-request-powerless": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "recoverExecution({namespace app-v, scopes [tenant-a]}, E, a counting Proxy)",
+      "expect": "identical: the copy precedes the power check",
+      "observation": "ans=refused:malformed_value@0/-[host input request is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-first-argument": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "recoverExecution(<author with a counting namespace accessor>, E, a counting Proxy)",
+      "expect": "arguments are copied left to right",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-first-member": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "inspect(<Object.create({namespace app-a}) with own scopes a counting Proxy>, E)",
+      "expect": "members are copied in declaration order",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is inherited; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-stale-proxy-key": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0, then claimDispatch() (epoch 2)",
+      "call": "attemptEffect(O1, a counting Proxy over p0's key)",
+      "expect": "the copy precedes the dispatch fence (base: stale_dispatcher after 4 traps)",
+      "observation": "ans=unknown_effect; reads=0; state=same; next=4"
+    },
+    "C07-stale-plain-key": {
+      "criterion": "HI-4/CHK-07",
+      "setup": "F0, then claimDispatch() (epoch 2)",
+      "call": "attemptEffect(O1, a plain copy of p0's key)",
+      "expect": "unchanged: both fences keep their order for valid keys",
+      "observation": "ans=stale_dispatcher; reads=0; state=same; next=4"
+    },
+    "C07-diagnostic-proxy": {
+      "criterion": "HI-4/CHK-07",
+      "setup": "FO",
+      "call": "reportProtocolFailure(author, E, {activationId, writerEpoch 1, diagnostic: a counting Proxy})",
+      "expect": "a scalar leaf is not a shape: the hold is entered with the fallback text, as on the base",
+      "observation": "ans=accepted; holds=protocol_failure[the response of the attempt at writer epoch 1 could not be classified as an Outcome: no readable diagnostic was supplied]; reads=0"
+    },
+    "C07-function-bound": {
+      "criterion": "HI-4/CHK-07",
+      "setup": "FC",
+      "call": "dispatch(author, E, {bound: a function})",
+      "expect": "unchanged from base: received function",
+      "observation": "ans=refused:invalid_batch_bound@1/E[batch bound must be an integer of at least 1, received function; a Runtime dispatched with an unbounded-below batch cannot be told why it was activated]; reads=0"
+    },
+    "C07-fire-proxy": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "fireTimer(a counting Proxy)",
+      "expect": "malformed timer key without a trap (base: 3 traps)",
+      "observation": "ans=unknown[malformed timer key]; reads=0; state=same; next=4"
+    },
+    "C07-fire-accessor": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "fireTimer({executionId: a counting getter, kind deadline, generation 1})",
+      "expect": "malformed timer key without the getter (base: 1 call)",
+      "observation": "ans=unknown[malformed timer key]; reads=0; state=same; next=4"
+    },
+    "C07-visible-proxy": {
+      "criterion": "HI-2/CHK-07",
+      "setup": "F0",
+      "call": "visibleExecutions(a counting Proxy over author)",
+      "expect": "a TypeError with the refusal text (base: [E] after 3 traps)",
+      "observation": "ans=threw:TypeError[host input caller is a Proxy; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-ns-missing": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect({scopes [tenant-a]}, E)",
+      "expect": "refused",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is not a string; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-ns-number": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect(<author with namespace 7>, E)",
+      "expect": "refused (base: accepted:READY)",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is not a string; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-ns-null": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect(<author with namespace null>, E)",
+      "expect": "refused",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is not a string; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-ns-create-number": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "createExecution(<author with namespace 7>, <valid request>)",
+      "expect": "malformed_value (base: TypeError identity parts must be text; received number)",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is not a string; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-primitive-caller": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect(\"app-a\", E)",
+      "expect": "a primitive has no members",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is not a string; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-scopes-missing": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect({namespace app-a}, E)",
+      "expect": "malformed_value (base: TypeError from #visible)",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.scopes is not a list of strings; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-scopes-string": {
+      "criterion": "choice-01",
+      "setup": "FA",
+      "call": "inspect({namespace app-a, scopes \"admin\"}, Ea)",
+      "expect": "refused (base: accepted by matching the character a)",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.scopes is not a list of strings; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-scopes-element": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect(<author with scopes [tenant-a, 7]>, E)",
+      "expect": "refused",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.scopes is not a list of strings; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-unused-power": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect(<author with controlScopes \"tenant-a\">, E)",
+      "expect": "every declared member is checked, used or not",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.controlScopes is not a list of strings; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-own-undefined-power": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "inspect(<author with own cancelScopes undefined>, E)",
+      "expect": "an own undefined optional list is present and refused (exactOptionalPropertyTypes is false)",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.cancelScopes is not a list of strings; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-approve-scopes-element": {
+      "criterion": "choice-01",
+      "setup": "F1",
+      "call": "decideConsent(<approver with approveScopes [1]>, {p0, kit contract, approve})",
+      "expect": "refused",
+      "observation": "ans=refused:malformed_value@0/-[host input approver.approveScopes is not a list of strings; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-approve-scopes-on-caller": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "withdrawEffect(<author with approveScopes 7>, p0)",
+      "expect": "approveScopes is not a caller member, so it is not read",
+      "observation": "ans=wd@4; reads=0; state=changed; next=5"
+    },
+    "C07-visible-no-scopes": {
+      "criterion": "choice-01",
+      "setup": "F0",
+      "call": "visibleExecutions({namespace app-a})",
+      "expect": "the refusal text (base: TypeError reading length of undefined)",
+      "observation": "ans=threw:TypeError[host input caller.scopes is not a list of strings; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "C07-plain-odd": {
+      "criterion": "HI-4/choice-01",
+      "setup": "F0",
+      "call": "inspect({namespace \"\\ud800\", scopes [tenant-a, tenant-a], controlScopes [], cancelScopes []}, E)",
+      "expect": "only types are checked: lone surrogates, duplicates and empty lists are accepted",
+      "observation": "ans=accepted:READY; reads=0; state=same; next=4"
+    },
+    "R2-input-ns-number": {
+      "criterion": "HI-R01-05",
+      "setup": "F0",
+      "call": "submitInput(<author with namespace 8>, {destination E, requestKey x, kind application.note, payload bytes of {probe: x}})",
+      "expect": "refused at entry by the type rule (owner choice 01); base: threw TypeError, as createExecution did (C07-ns-create-number)",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is not a string; the Kernel accepts plain data only]; reads=0; state=same; next=4"
+    },
+    "R2-rule-tdz": {
+      "criterion": "HI-R01-03",
+      "setup": "F0",
+      "call": "addPolicyRule(<a module namespace object whose exported namespace binding is not yet initialized>)",
+      "expect": "the own-key pass's descriptor query throws ReferenceError; the snapshot's catch answers unsupported_form at \"\"; nothing changes",
+      "observation": "ans=refused unsupported_form @ ver=1; reads=0"
+    },
+    "R2-inspect-tdz": {
+      "criterion": "HI-R01-03",
+      "setup": "F0",
+      "call": "inspect(<the same module namespace object>, E)",
+      "expect": "the caller copy has no catch: the ReferenceError escapes the entry before any state is read (017 L-60)",
+      "observation": "ans=threw:ReferenceError[namespace is not defined]; next=4"
+    }
+  }
+}

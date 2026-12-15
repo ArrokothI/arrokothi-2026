@@ -30,13 +30,24 @@ import type {
   WithdrawAnswer,
 } from "./effect-dispatch.ts";
 import { hostMember } from "./envelope.ts";
+import {
+  copyAttemptEntry,
+  copyConsentEntry,
+  copyPolicyScopeEntry,
+  copyRuleEntry,
+  copyRuleKeyEntry,
+  copyTargetEntry,
+  copyWithdrawEntry,
+} from "./host-input.ts";
 import type { AuthenticatedCaller } from "./identity.ts";
 import type { OperationContractPort } from "./operation-port.ts";
-import type { RefusalRecord } from "./refusal.ts";
-import type { Result } from "./result.ts";
+import { mintRefusal, type RefusalRecord } from "./refusal.ts";
+import { err, type Result } from "./result.ts";
 
 const PrimordialObjectFreeze = Object.freeze;
 const PrimordialRangeError = RangeError;
+/** The answer for a key that names no Effect; the coordinator's own `unknown_effect` has the same shape. */
+const UNKNOWN_EFFECT_ANSWER: EffectAttemptAnswer = PrimordialObjectFreeze({ attempted: false as const, reason: "unknown_effect" as const });
 
 export type { PolicyKind, PolicyRule } from "./admission.ts";
 export type {
@@ -111,16 +122,46 @@ export function createTestEffectCoordinator(
   const coordinator = new ExecutionCoordinator(options);
   const limit = hostMember(configuration, "effectsPerOutcome") ?? DEFAULT_EFFECTS_PER_OUTCOME;
   access.install(coordinator, configuration.adapter, configuration.contracts, limit as number);
+  // HOST-INPUT-01: each caller-facing entry copies its host input first and refuses in its existing
+  // channel; the private machinery takes only the copies (`host-input.ts`, design 01 §8.3).
   const effects: EffectTestFacade = PrimordialObjectFreeze({
-    inspectEffects: (caller: AuthenticatedCaller, executionId: string): Result<EffectsView, RefusalRecord> => access.inspect(coordinator, caller, executionId),
+    inspectEffects: (caller: AuthenticatedCaller, executionId: string): Result<EffectsView, RefusalRecord> => {
+      const copied = copyTargetEntry(caller, executionId);
+      if (!copied.ok) return err(mintRefusal("malformed_value", copied.reason, 0, null));
+      return access.inspect(coordinator, copied.actor, copied.target);
+    },
     pendingEffects: (): EffectKey[] => access.pending(coordinator),
-    attemptEffect: (owner: DispatchOwner, key: EffectKey): EffectAttemptAnswer => access.attempt(coordinator, owner, key),
+    attemptEffect: (owner: DispatchOwner, key: EffectKey): EffectAttemptAnswer => {
+      const copied = copyAttemptEntry(key);
+      // Only a copy refusal answers here. A scalar marker in a copied key reaches the owner check.
+      if (!copied.ok) return UNKNOWN_EFFECT_ANSWER;
+      return access.attempt(coordinator, owner, copied.given);
+    },
     claimDispatch: (): DispatchOwner => access.claim(coordinator),
-    addPolicyRule: (rule: unknown): PolicyChange => access.addRule(coordinator, rule),
-    removePolicyRule: (scope: string, ruleId: string): PolicyChange => access.removeRule(coordinator, scope, ruleId),
-    inspectPolicy: (scope: string): PolicyView => access.policy(coordinator, scope),
-    decideConsent: (approver: Approver, request: unknown): Result<ConsentAnswer, RefusalRecord> => access.consent(coordinator, approver, request),
-    withdrawEffect: (caller: AuthenticatedCaller, key: unknown): Result<WithdrawAnswer, RefusalRecord> => access.withdraw(coordinator, caller, key),
+    addPolicyRule: (rule: unknown): PolicyChange => {
+      const copied = copyRuleEntry(rule);
+      if (!copied.ok) return PrimordialObjectFreeze({ accepted: false as const, code: copied.code, path: copied.path });
+      return access.addRule(coordinator, copied.given);
+    },
+    // Scalars only: copied at an explicit site, and each keeps its own channel (`invalid_text`, the `RangeError`).
+    removePolicyRule: (scope: string, ruleId: string): PolicyChange => {
+      const copied = copyRuleKeyEntry(scope, ruleId);
+      return access.removeRule(coordinator, copied);
+    },
+    inspectPolicy: (scope: string): PolicyView => {
+      const copied = copyPolicyScopeEntry(scope);
+      return access.policy(coordinator, copied);
+    },
+    decideConsent: (approver: Approver, request: unknown): Result<ConsentAnswer, RefusalRecord> => {
+      const copied = copyConsentEntry(approver, request);
+      if (!copied.ok) return err(mintRefusal("malformed_value", copied.reason, 0, null));
+      return access.consent(coordinator, copied.actor, copied.given);
+    },
+    withdrawEffect: (caller: AuthenticatedCaller, key: unknown): Result<WithdrawAnswer, RefusalRecord> => {
+      const copied = copyWithdrawEntry(caller, key);
+      if (!copied.ok) return err(mintRefusal("malformed_value", copied.reason, 0, null));
+      return access.withdraw(coordinator, copied.actor, copied.given);
+    },
   });
   return PrimordialObjectFreeze({ coordinator, effects });
 }

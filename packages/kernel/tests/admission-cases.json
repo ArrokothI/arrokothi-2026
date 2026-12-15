@@ -2,7 +2,7 @@
   "version": 1,
   "packet": "K2.2b",
   "design": "docs/development/work/K2.2/design-b-01.md at 872950b57acc8cafa354bd04c23e9d8f871f03d0, as amended by owner-choice-b-01.md and design-check-b-01.md's DB01-CHK-01 to -05 and owner-choice-b-02.md",
-  "written": "Initial rows before the original runners. Review B-01 corrections and pair expectations committed before the revised runners. Review B-02 point H, exclusions and seven expectations precede the round 3 runners (owner choice B-03).",
+  "written": "Initial rows before the original runners. Review B-01 corrections and pair expectations committed before the revised runners. Review B-02 point H, exclusions and seven expectations precede the round 3 runners (owner choice B-03). HOST-INPUT-01: the eight new PG-SHAPE rows, the changed K and CS-NS rows and the ABL-B15/B16 retirements were committed before their runners and before any product change (design 01 §8.4, §8.11).",
   "fixtures": {
     "F0": "the kit's Effect-mode coordinator (catalog: publish_report revision 2); O1 = claimDispatch() (epoch 1); Execution E (tenant-a) created by author, first exchange dispatched, Outcome accepted at 3 proposing p0 = publish_report 2, input {reportRef: p0}, account acct-a; rule allow-report (allow publish_report) in tenant-a (version 1); no consent, no withdrawal; the next acceptance position is 4",
     "F1": "F0 plus rule needs-consent (attenuate publish_report, consent required): version 2",
@@ -13,11 +13,11 @@
   },
   "points": {
     "B": "before the call",
-    "K": "inside the key read (own accessor or Proxy trap)",
+    "K": "inside the key read (own accessor or Proxy trap) HOST-INPUT-01: attemptEffect copies the key at entry, so an accessor or Proxy key is refused with unknown_effect and the control never runs.",
     "C": "inside contract check 1 (the port's check), before it returns",
     "I": "inside the adapter's invoke",
     "A": "after the call returns",
-    "H": "Inside withdrawEffect or decideConsent while reading the caller for visibility, power or attribution. CS-NS rows exercise the namespace getter at attribution. B, K, C, I and A locate a control relative to attemptEffect."
+    "H": "Inside withdrawEffect or decideConsent while reading the caller for visibility, power or attribution. CS-NS rows exercise the namespace getter at attribution. B, K, C, I and A locate a control relative to attemptEffect. HOST-INPUT-01: the caller is copied at entry, so the namespace getter is refused and never runs; the CS-NS rows record that refusal."
   },
   "grammar": {
     "fields": "ans; ctl; rows; vref; rec; cons; wd; ver; chk; inv; again; next, in this order",
@@ -54,11 +54,11 @@
       "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
     },
     "RV-REVOKE-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "answer denied:no_allow:; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
-      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-REVOKE-C": {
       "criterion": "K22b-4",
@@ -89,11 +89,11 @@
       "observation": "ans=denied:deny:deny-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:deny:deny-report; next=4"
     },
     "RV-DENY-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "addPolicyRule(deny-report: deny publish_report), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "answer denied:deny:deny-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
-      "observation": "ans=denied:deny:deny-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:deny:deny-report; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-DENY-C": {
       "criterion": "K22b-4",
@@ -124,11 +124,11 @@
       "observation": "ans=denied:attenuation:narrow-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:attenuation:narrow-report; next=4"
     },
     "RV-NARROW-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "addPolicyRule(narrow-report: attenuate publish_report to accounts [acct-b]), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "answer denied:attenuation:narrow-report; the control moves tenant-a to version 2; no attempt row, no admission position, adapter not called",
-      "observation": "ans=denied:attenuation:narrow-report; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:attenuation:narrow-report; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-NARROW-C": {
       "criterion": "K22b-4",
@@ -159,11 +159,11 @@
       "observation": "ans=withdrawn; ctl=wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=1; chk=0; inv=0; again=withdrawn; next=5"
     },
     "RV-WITHDRAW-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "withdrawEffect(author, p0), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "the withdrawal is recorded at 4; the attempt answers withdrawn at entry, before any port call; no attempt row",
-      "observation": "ans=withdrawn; ctl=wd@4; rows=0; vref=0; rec=-; cons=-; wd=4; ver=1; chk=0; inv=0; again=withdrawn; next=5"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-WITHDRAW-C": {
       "criterion": "K22b-4",
@@ -194,11 +194,11 @@
       "observation": "ans=attempted:handed_off@5; ctl=input@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@5; next=6"
     },
     "RV-CORRECT-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "submitInput(author, requestKey \"correction\", kind \"application.note\"), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "the correction is ordinary input at 4 and retracts nothing; the Effect is admitted at 5",
-      "observation": "ans=attempted:handed_off@5; ctl=input@4; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=already_attempted@5; next=6"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-CORRECT-C": {
       "criterion": "K22b-4",
@@ -229,11 +229,11 @@
       "observation": "ans=attempted:handed_off@5; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
     },
     "RV-APPROVE-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F1",
       "controls": "decideConsent(approver, p0, kit contract, approve), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "the approval is accepted at 4; the commit sees it and admits at 5, citing consent position 4",
-      "observation": "ans=attempted:handed_off@5; ctl=approve@4; rows=1; vref=0; rec=v2/allow-report/needs-consent/4; cons=4; wd=-; ver=2; chk=1; inv=1; again=already_attempted@5; next=6"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=0; inv=0; again=consent_required:kit; next=4"
     },
     "RV-APPROVE-C": {
       "criterion": "K22b-4",
@@ -264,11 +264,11 @@
       "observation": "ans=consent_denied@4; ctl=deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
     },
     "RV-CONSENT-DENY-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F1",
       "controls": "decideConsent(approver, p0, kit contract, deny), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "the denial is accepted at 4; the commit answers consent_denied citing it",
-      "observation": "ans=consent_denied@4; ctl=deny@4; rows=0; vref=0; rec=-; cons=4; wd=-; ver=2; chk=1; inv=0; again=consent_denied@4; next=5"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=0; inv=0; again=consent_required:kit; next=4"
     },
     "RV-CONSENT-DENY-C": {
       "criterion": "K22b-4",
@@ -299,11 +299,11 @@
       "observation": "ans=execution_ended; ctl=cancelled@4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=execution_ended; next=ended"
     },
     "RV-CANCEL-K": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "cancelExecution(author), inside the key's own executionId accessor (point K); then attemptEffect(O1, p0) unless it already ran",
-      "expect": "the cancellation takes position 4; the attempt answers execution_ended; nothing recorded",
-      "observation": "ans=execution_ended; ctl=cancelled@4; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=execution_ended; next=ended"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-CANCEL-C": {
       "criterion": "K22b-4",
@@ -334,11 +334,11 @@
       "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
     },
     "DE-CLAIM-K": {
-      "criterion": "K22b-5",
+      "criterion": "K22b-5/HI-2",
       "setup": "F0",
       "controls": "claimDispatch(), inside the key's own executionId accessor (point K)",
-      "expect": "the claim supersedes O1; the attempt answers stale_dispatcher at entry, before any port call; nothing recorded, adapter not called",
-      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "DE-CLAIM-C": {
       "criterion": "K22b-5",
@@ -362,46 +362,46 @@
       "observation": "ans=attempted:handed_off@4; ctl=epoch2; rows=1; vref=0; rec=v1/allow-report//-; cons=-; wd=-; ver=1; chk=1; inv=1; again=stale_dispatcher; next=5"
     },
     "RV-REVOKE-K-EFFECT": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside the key's own effectId accessor",
-      "expect": "as RV-REVOKE-K: every read inside K completes before the entry checks",
-      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "DE-CLAIM-K-EFFECT": {
-      "criterion": "K22b-5",
+      "criterion": "K22b-5/HI-2",
       "setup": "F0",
       "controls": "claimDispatch(), inside the key's own effectId accessor",
-      "expect": "as DE-CLAIM-K",
-      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-REVOKE-K-PROXY-DESC": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside a Proxy key's getOwnPropertyDescriptor trap for executionId",
-      "expect": "as RV-REVOKE-K: every read inside K completes before the entry checks",
-      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "DE-CLAIM-K-PROXY-DESC": {
-      "criterion": "K22b-5",
+      "criterion": "K22b-5/HI-2",
       "setup": "F0",
       "controls": "claimDispatch(), inside a Proxy key's getOwnPropertyDescriptor trap for executionId",
-      "expect": "as DE-CLAIM-K",
-      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-REVOKE-K-PROXY-GET": {
-      "criterion": "K22b-4",
+      "criterion": "K22b-4/HI-2",
       "setup": "F0",
       "controls": "removePolicyRule(\"tenant-a\", \"allow-report\"), inside a Proxy key's get trap for effectId",
-      "expect": "as RV-REVOKE-K: every read inside K completes before the entry checks",
-      "observation": "ans=denied:no_allow:; ctl=v2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=2; chk=1; inv=0; again=denied:no_allow:; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "DE-CLAIM-K-PROXY-GET": {
-      "criterion": "K22b-5",
+      "criterion": "K22b-5/HI-2",
       "setup": "F0",
       "controls": "claimDispatch(), inside a Proxy key's get trap for effectId",
-      "expect": "as DE-CLAIM-K",
-      "observation": "ans=stale_dispatcher; ctl=epoch2; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=stale_dispatcher; next=4"
+      "expect": "HOST-INPUT-01: the key is refused at entry (an accessor or a Proxy) with unknown_effect; the control never runs and nothing changes.",
+      "observation": "ans=unknown_effect; ctl=not-run; rows=0; vref=0; rec=-; cons=-; wd=-; ver=1; chk=0; inv=0; again=attempted:handed_off@4; next=5"
     },
     "RV-REVOKE-C-REFUSAL": {
       "criterion": "K22b-4",
@@ -1194,6 +1194,62 @@
       "expect": "the malformed rule is refused with its code and path; nothing changes",
       "observation": "refused no_constraint @ ver=0"
     },
+    "PG-SHAPE.accounts-inherited": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(Object.create({accounts: [acct-b]}) with S1's allow members own)",
+      "expect": "The K2.2b defect: the base read the inherited accounts as absent and installed an unconstrained allow (v1). The snapshot refuses the inherited member.",
+      "observation": "refused unsupported_form @accounts ver=0"
+    },
+    "PG-SHAPE.consent-inherited-getter": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(an instance of a class whose constructor assigns S1's attenuate members and accounts [a], with a counting consent getter on its prototype)",
+      "expect": "An inherited declared accessor is refused at the member; the getter never runs.",
+      "observation": "refused unsupported_form @consent ver=0 reads=0"
+    },
+    "PG-SHAPE.proxy-prototype": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(S1's allow members own, prototype a counting Proxy)",
+      "expect": "The walk reaches the Proxy prototype at the first member not owned and refuses before asking it anything.",
+      "observation": "refused unsupported_form @ ver=0 reads=0"
+    },
+    "PG-SHAPE.extra-key-invalid-kind": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(S1's allow members with kind grant and an extra priority)",
+      "expect": "Plain error order is unchanged: the own-key walk answers first.",
+      "observation": "refused unknown_member @priority ver=0"
+    },
+    "PG-SHAPE.accounts-hole": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(S1 with accounts [<hole>, a])",
+      "expect": "A list with a hole is not a list: invalid_list at its existing point.",
+      "observation": "refused invalid_list @accounts ver=0"
+    },
+    "PG-SHAPE.accounts-accessor-element": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(S1 with accounts [a] whose element 0 is a counting getter)",
+      "expect": "An accessor element is not a list: invalid_list at its existing point; the getter never runs.",
+      "observation": "refused invalid_list @accounts ver=0 reads=0"
+    },
+    "PG-SHAPE.revisions-proxy": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(S1 attenuate with revisions a counting Proxy over [2])",
+      "expect": "A Proxy list keeps invalid_list at its existing point; no trap runs.",
+      "observation": "refused invalid_list @revisions ver=0 reads=0"
+    },
+    "PG-SHAPE.kind-before-accounts-proxy": {
+      "criterion": "K22b-2/CHK-03",
+      "setup": "an empty tenant-a ledger",
+      "controls": "addPolicyRule(S1 with kind grant and accounts a counting Proxy over [a])",
+      "expect": "Mixed shape and content failures keep today's order: kind first; no trap runs.",
+      "observation": "refused invalid_kind @kind ver=0 reads=0"
+    },
     "CS-REQUIRED": {
       "criterion": "K22b-3",
       "setup": "F1",
@@ -1587,25 +1643,25 @@
       "observation": "red=PG-CONSENT-COMBINED.a2"
     },
     "CS-NS-approve-withdraw": {
-      "criterion": "K22b-3/4",
+      "criterion": "K22b-3/4/HI-2",
       "setup": "F1",
       "controls": "withdraw during approve namespace getter",
-      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
-      "observation": "wd@4|withdrawn; cons=-; wd=4; attempt=withdrawn; next=5; inv=0"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input approver.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=consent_required:kit; next=4"
     },
     "CS-NS-withdraw-approve": {
-      "criterion": "K22b-3/4",
+      "criterion": "K22b-3/4/HI-2",
       "setup": "F1",
       "controls": "approve during withdraw namespace getter",
-      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
-      "observation": "approve@4|wd@5; cons=4; wd=5; attempt=withdrawn; next=6; inv=0"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=consent_required:kit; next=4"
     },
     "CS-NS-approve-deny": {
-      "criterion": "K22b-3/4",
+      "criterion": "K22b-3/4/HI-2",
       "setup": "F1",
       "controls": "deny during approve namespace getter",
-      "expect": "R01-01: one read, inner then outer answer, retained originals and attribution, no send",
-      "observation": "deny@4|repeat:deny@4; cons=4; wd=-; attempt=consent_denied@4; next=5; inv=0"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input approver.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=consent_required:kit; next=4"
     },
     "WD-LATE-cancel": {
       "criterion": "K22b-4",
@@ -1678,53 +1734,53 @@
       "observation": "red=RV-PAIR.APPROVE.APPROVE"
     },
     "CS-NS-withdraw-withdraw": {
-      "criterion": "K22b-4/B03-2",
+      "criterion": "K22b-4/B03-2/HI-2",
       "setup": "F0",
       "controls": "H: withdraw during withdraw namespace getter",
-      "expect": "The first withdrawal is retained and returned by reference on repeat. The outer call leaves state unchanged.",
-      "observation": "wd@4|wd-repeat@4; versions=1/0; next=5/5; calls=0/0"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=attempted:handed_off@4; next=5"
     },
     "CS-NS-withdraw-attempt": {
-      "criterion": "K22b-4/B03-2",
+      "criterion": "K22b-4/B03-2/HI-2",
       "setup": "F0",
       "controls": "H: attempt during withdraw namespace getter",
-      "expect": "The inner answer, row and outer answer share the original attempt ID and receipt object. No withdrawal. The outer call leaves state unchanged.",
-      "observation": "attempted:handed_off@4|may_have_acted@4; versions=2/0; next=5/5; calls=1/1"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=attempted:handed_off@4; next=5"
     },
     "CS-NS-withdraw-cancel": {
-      "criterion": "K22b-4/B03-2",
+      "criterion": "K22b-4/B03-2/HI-2",
       "setup": "F0",
       "controls": "H: cancel during withdraw namespace getter",
-      "expect": "Cancellation stands without a withdrawal. The outer call leaves state unchanged.",
-      "observation": "cancelled@4|execution_ended; versions=1/0; next=5/5; calls=0/0"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input caller.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=attempted:handed_off@4; next=5"
     },
     "CS-NS-approve-attempt": {
-      "criterion": "K22b-3/B03-3",
+      "criterion": "K22b-3/B03-3/HI-2",
       "setup": "F0",
       "controls": "H: attempt during approve namespace getter",
-      "expect": "The admitted row keeps the inner attempt ID and receipt. No consent. The outer call leaves state unchanged.",
-      "observation": "attempted:handed_off@4|already_attempted; versions=2/0; next=5/5; calls=1/1"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input approver.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=attempted:handed_off@4; next=5"
     },
     "CS-NS-approve-cancel": {
-      "criterion": "K22b-3/B03-3",
+      "criterion": "K22b-3/B03-3/HI-2",
       "setup": "F0",
       "controls": "H: cancel during approve namespace getter",
-      "expect": "Cancellation stands without consent. The outer call leaves state unchanged.",
-      "observation": "cancelled@4|execution_ended; versions=1/0; next=5/5; calls=0/0"
+      "expect": "HOST-INPUT-01: the caller's own namespace accessor is refused at entry; the getter never runs, so the nested control never runs, and nothing is recorded.",
+      "observation": "ans=refused:malformed_value@0/-[host input approver.namespace is an accessor; the Kernel accepts plain data only]; reads=0; state=same; attempt=attempted:handed_off@4; next=5"
     },
     "ABL-B15": {
-      "criterion": "ablation/B03-4",
+      "criterion": "ablation/B03-4/HI-5",
       "setup": "A copy of the Kernel with the review B-02 variant in coordinator.ts",
       "controls": "late-withdraw: move namespace and basis after the decisions, just before record construction",
-      "expect": "Each named row matches unchanged production and differs under this variant.",
-      "observation": "red=CS-NS-withdraw-withdraw,CS-NS-withdraw-attempt,CS-NS-withdraw-cancel"
+      "expect": "HOST-INPUT-01: retired. The moved namespace now comes from the frozen copy, so the variant is equivalent: each named row stays green under it. The late host read it modelled is reported statically by MF-1e (R1).",
+      "observation": "retired=equivalent; green=CS-NS-withdraw-withdraw,CS-NS-withdraw-attempt,CS-NS-withdraw-cancel; caught-by=MF-1e"
     },
     "ABL-B16": {
-      "criterion": "ablation/B03-4",
+      "criterion": "ablation/B03-4/HI-5",
       "setup": "A copy of the Kernel with the review B-02 variant in coordinator.ts",
       "controls": "late-consent: move namespace and basis after the decisions, just before record construction",
-      "expect": "Each named row matches unchanged production and differs under this variant.",
-      "observation": "red=CS-NS-approve-attempt,CS-NS-approve-cancel"
+      "expect": "HOST-INPUT-01: retired. The moved namespace now comes from the frozen copy, so the variant is equivalent: each named row stays green under it. The late host read it modelled is reported statically by MF-1b (R1).",
+      "observation": "retired=equivalent; green=CS-NS-approve-attempt,CS-NS-approve-cancel; caught-by=MF-1b"
     }
   }
 }

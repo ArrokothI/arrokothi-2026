@@ -72,21 +72,32 @@ describe("correction DEC-8 isSafeToReplace comes from the Driver, never from Obj
     const before = view();
     let calls = 0;
     let remove = (): void => {};
-    const request = {
+    const installInherited = (): void => {
+      remove = inherit(Object.prototype, "isSafeToReplace", {
+        value: () => {
+          calls += 1;
+          return true;
+        },
+      });
+    };
+    // HOST-INPUT-01 (design 01 §4): the request getter that installed the method is a refusal row ...
+    let getterCalls = 0;
+    const getterRequest = {
       get activationId(): string {
-        remove = inherit(Object.prototype, "isSafeToReplace", {
-          value: () => {
-            calls += 1;
-            return true;
-          },
-        });
+        getterCalls += 1;
+        installInherited();
         return open.activationId;
       },
       writerEpoch: 1,
     };
+    assert.deepEqual(refused(kernel.requestTakeover(author, executionId, getterRequest)), { classification: "malformed_value", reason: "host input request.activationId is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(getterCalls, 0);
+    assert.deepEqual(view(), before);
+    // ... and the plain twin installs it immediately before entry.
     let result;
     try {
-      result = kernel.requestTakeover(author, executionId, request);
+      installInherited();
+      result = kernel.requestTakeover(author, executionId, { activationId: open.activationId, writerEpoch: 1 });
     } finally {
       remove();
     }
@@ -219,12 +230,16 @@ describe("correction DEC-8 controlScopes comes from the caller, never from Objec
     });
   }
 
-  test("controlScopes inherited from the host's own prototype object is still honored", () => {
+  // HOST-INPUT-01 (design 01 §4, release decision 2): this narrows accepted DEC-8 for callers. An inherited
+  // power is refused as `inherited`; the Execution is set up by a clean actor (§8.9). Was: still honored.
+  test("controlScopes inherited from the host's own prototype object is refused as inherited", () => {
     const hostPrototype = { controlScopes: ["tenant-a"] };
     const who = Object.assign(Object.create(hostPrototype) as object, { namespace: "host-members", scopes: ["tenant-a"] }) as AuthenticatedCaller;
-    const { kernel, executionId, open } = opened(bareDriver(), who);
-    const answer = accepted(kernel.reportProtocolFailure(who, executionId, { activationId: open.activationId, writerEpoch: 1, diagnostic: "own chain" }));
-    assert.equal(answer.changed, true);
+    const { kernel, executionId, open, view } = opened(bareDriver());
+    const before = view();
+    const refusal = refused(kernel.reportProtocolFailure(who, executionId, { activationId: open.activationId, writerEpoch: 1, diagnostic: "own chain" }));
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input caller.controlScopes is inherited; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.deepEqual(view(), before);
   });
 });
 

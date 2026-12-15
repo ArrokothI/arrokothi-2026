@@ -10,7 +10,7 @@ Four questions in a fixed order, and a guard. **Who is asking** is settled at tr
 
 The application supplies service/acting-on-behalf-of principal, tenant/application scope and relevant relationship facts. Bind create/input/inspect/cancel, callback, restore and resource access to those facts. A model-generated `user_id`, correlation or resource ID cannot authenticate a caller or authorize settlement.
 
-Send, inspect, cancel, delegate, read, write and impersonate are separate powers. Ownership ancestry is not the application's relationship graph. Return scoped refusals without disclosing hidden object existence. Trusted settlement ingress additionally checks the adapter, provider/account and original attempt, even after cancellation.
+Send, inspect, cancel, delegate, read, write and impersonate are separate powers. Ownership ancestry is not the application's relationship graph. Return scoped refusals without disclosing hidden object existence. The Kernel copies the authenticated caller and its request as plain data at entry, after trusted ingress; a refusal of their shape discloses no Execution fact, and scoping still precedes any protected lookup or diagnostic. Trusted settlement ingress additionally checks the adapter, provider/account and original attempt, even after cancellation.
 
 ## Check the concrete request
 

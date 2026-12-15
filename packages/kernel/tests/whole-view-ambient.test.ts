@@ -8,6 +8,11 @@
  * input outside the reserved batch is present in every run. The assertions below are the review's,
  * unchanged (`docs/development/work/K1.2-correction-01/review-10/probe-whole-view.mjs`); only the
  * sealed probe's output file is not written.
+ *
+ * HOST-INPUT-01 (design 01 §4, §8.9): the entry copy refuses the control request's own getter before it runs.
+ * For the five control transitions the pollution is installed immediately before entry, with the history
+ * built and a plain request, and the 30 comparisons keep the review's assertions; the getter schedule is the
+ * refusal rows at the end. The Outcome end installs inside envelope observation, as the review did.
  */
 
 import { describe, test } from "node:test";
@@ -66,16 +71,14 @@ function compare(transition: Transition, mode: Mode): { observation: Observation
     Object.defineProperty(Object.prototype, "resultingEpoch", descriptor);
   };
   const request = {
-    get activationId() {
-      install();
-      return open.activationId;
-    },
+    activationId: open.activationId,
     writerEpoch: 1,
     diagnostic: "unclassifiable",
     available: transition === "code-clear" ? available : transition === "code-update" ? { ...available, progressCodecs: [] as string[] } : missing,
   };
   let answer: { ok: boolean };
   try {
+    if (transition !== "outcome-end") install();
     if (transition === "protocol-enter") answer = kernel.reportProtocolFailure(who, executionId, request);
     else if (transition === "takeover-clear") answer = kernel.requestTakeover(who, executionId, request);
     else if (transition === "outcome-end") {
@@ -131,4 +134,41 @@ describe("review 10: whole views under an inherited resultingEpoch equal the vie
   test("the comparison set is review 10's 30", () => {
     assert.equal(comparisons, 30);
   });
+});
+
+describe("HOST-INPUT-01: the review-10 install point on a control request is refused before it runs", () => {
+  for (const transition of TRANSITIONS.filter((candidate) => candidate !== "outcome-end")) {
+    test(`${transition}: the activationId getter is refused, nothing is recorded`, () => {
+      const driver = recordingDriver();
+      const kernel = new ExecutionCoordinator({ driver });
+      const executionId = accepted(kernel.createExecution(who, createRequest({ creationKey: transition }))).executionId;
+      const open = accepted(kernel.dispatch(who, executionId, { bound: 1 }));
+      if (transition === "code-update" || transition === "code-clear") accepted(kernel.recoverExecution(who, executionId, { activationId: open.activationId, available: missing }));
+      if (transition === "takeover-clear") accepted(kernel.reportProtocolFailure(who, executionId, { activationId: open.activationId, writerEpoch: 1, diagnostic: "initial" }));
+      const before = accepted(kernel.inspect(who, executionId));
+      let calls = 0;
+      const request = {
+        get activationId() {
+          calls += 1;
+          return open.activationId;
+        },
+        writerEpoch: 1,
+        diagnostic: "unclassifiable",
+        available: transition === "code-clear" ? available : missing,
+      };
+      const answer =
+        transition === "protocol-enter"
+          ? kernel.reportProtocolFailure(who, executionId, request)
+          : transition === "takeover-clear"
+            ? kernel.requestTakeover(who, executionId, request)
+            : kernel.recoverExecution(who, executionId, request);
+      const parameter = transition === "protocol-enter" ? "report" : "request";
+      assert.deepEqual(answer, {
+        ok: false,
+        error: { classification: "malformed_value", reason: `host input ${parameter}.activationId is an accessor; the Kernel accepts plain data only`, position: 0, executionId: null },
+      });
+      assert.equal(calls, 0);
+      assert.deepEqual(accepted(kernel.inspect(who, executionId)), before);
+    });
+  }
 });

@@ -220,9 +220,11 @@ run caller code inside an operation the wrapper cannot size. The binding tests f
 other observation of an object or function, at every depth. The test refuses it whatever its target
 or handler, and also when it is revoked or callable, and no trap runs. Accessors are refused from
 their descriptors without being called. This is a claim about capturing a boundary value, not about
-the whole call into the Kernel. The [request envelope](#in-process-value-capture) is read under its
-own rule, which lets an own accessor or a Proxy envelope run caller code between root captures.
-Both core and wrapper retain this envelope rule. Moving value roots to bytes does not remove caller code from envelope observation (L-09).
+the whole call into the Kernel. A host entry's request is [copied at entry](#in-process-value-capture)
+under the host entry rules below. The Runtime's Outcome
+envelope, and the wrapper's envelopes, are read under their own envelope rule, which lets an own accessor
+or a Proxy envelope run code between root captures. Moving value roots to bytes does not remove that code
+from envelope observation (L-09).
 
 Four residuals remain outside the per-unit constant, and each is stated rather than claimed:
 
@@ -382,12 +384,26 @@ frozen intrinsics and property pins alone do not establish it. The core validate
 receives, not the caller's original object, so it cannot recover data a disturbed wrapper changed.
 This is L-01, not a core canonicality guarantee. Realm hardening and containment are separate work.
 
-**The request envelope is read differently.** A core call, such as a create or a submit, takes an envelope whose fields hold identity text, a destination, and byte roots. Wrapper callers also use envelopes around live roots. The core copies and validates each byte root immediately when its field is observed, before a later field accessor can mutate that buffer. The envelope's own fields are observed under a different rule, and the difference goes in both directions:
+**A host entry copies its inputs first.** When an entry takes a caller and a request,
+the Kernel copies both once before deciding. It uses own data fields. An accessor,
+an inherited declared field, a Proxy holder or a Proxy prototype reached while looking
+up a missing field fails the copy without calling the getter or trap. A holder that
+owns every requested field needs no prototype lookup. Caller and approver lists
+require non-Proxy arrays of own data elements. A policy rule instead keeps list
+presence in its snapshot and validates the list content separately.
+
+A Proxy in a scalar field or at a byte root reaches the field's content decision.
+The Kernel takes its own copy of supplied bytes at entry and validates the content
+at the field's usual turn. Scalar-only calls keep their own error channels.
+An absent request takes the missing-field path. For the policy and ingress examples,
+see [Host inputs](../../docs/development/002-implemented-kernel-baseline.md#host-inputs-host-input-01).
+
+**The Runtime's Outcome envelope is read differently.** A submit takes an envelope from the Runtime whose fields hold identity text, a destination, and byte roots. Wrapper callers also use envelopes around live roots. The core copies and validates each byte root immediately when its field is observed, before a later field accessor can mutate that buffer. The envelope's own fields are observed under a different rule, and the difference goes in both directions:
 
 - **Inherited fields.** A field the envelope carries only through inheritance reads as missing, exactly as if it had been omitted. Ambient state somewhere up a prototype chain must not be able to supply a field the caller never wrote.
 - **Accessors.** An own accessor on the envelope may run. The envelope boundary observes it as the caller's own answer. A boundary value would refuse an accessor; the envelope does not. Because an accessor can answer differently each time, each envelope field is read once, and that one answer is used for everything the call does with it: validation, authorization, lookup and what is recorded.
 
-Keep the two apart. The envelope rule decides which fields the caller supplied. Wrapper capture and core byte admission decide what value a supplied payload has. Own getters and Proxy envelopes can run caller code between roots in either layer; neither has an envelope-hardening claim.
+Keep the two apart. The envelope rule decides which fields the Runtime or the wrapper's caller supplied. Wrapper capture and core byte admission decide what value a supplied payload has. In an Outcome envelope or a wrapper envelope, own getters and Proxies can run code between roots; neither has an envelope-hardening claim (L-09).
 
 ## What these rules do not cover
 

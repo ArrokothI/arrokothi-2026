@@ -68,6 +68,8 @@ import {
   observeOwn,
   type LocatedIssue,
 } from "./envelope.ts";
+import { parseCopiedBytes, type CopiedAttemptRequest, type CopiedBytes, type CopiedRecoveryRequest } from "./host-input.ts";
+import { receivedType } from "./host-marker.ts";
 import { packIdentity } from "./identity.ts";
 import { appendOwn, readAt } from "./own-array.ts";
 import { acceptCanonicalBytes, type BoundaryValue, type CanonicalValue } from "./values.ts";
@@ -267,7 +269,8 @@ export interface OutcomeCapture {
 /** A non-negative or positive safe integer, or a located issue. */
 function acceptCount(observed: unknown, label: string, minimum: number, issues: LocatedIssue[]): number | null {
   if (typeof observed !== "number" || !PrimordialNumberIsSafeInteger(observed) || observed < minimum) {
-    const received = typeof observed === "number" ? `${observed}` : observed === undefined ? "nothing" : typeof observed;
+    // `receivedType` sees through an entry copy's marker (HOST-INPUT-01), so a function is still named one.
+    const received = typeof observed === "number" ? `${observed}` : observed === undefined ? "nothing" : receivedType(observed);
     appendIssue(issues, { path: label, code: "not_a_count", message: `expected an integer of at least ${minimum}, received ${received}` });
     return null;
   }
@@ -1033,23 +1036,33 @@ export interface CapturedAttempt {
   readonly writerEpoch: number;
 }
 
-/** Reads the Activation ID and writer epoch a control names, each once. */
-export function captureAttempt(request: unknown, issues: LocatedIssue[]): CapturedAttempt | null {
-  const activationField = observeField(request, "activationId", "activationId", issues);
-  const epochField = observeField(request, "writerEpoch", "writerEpoch", issues);
-  const activationOk = activationField.ok && acceptActivationIdentity(activationField.observed, "activationId", issues);
-  const writerEpoch = epochField.ok ? acceptCount(epochField.observed, "writerEpoch", 1, issues) : null;
+/**
+ * Reads the Activation ID and writer epoch a control names. HOST-INPUT-01: `request` is the entry copy,
+ * so each was read once, at entry, from the request's own data.
+ */
+export function captureAttempt(request: CopiedAttemptRequest, issues: LocatedIssue[]): CapturedAttempt | null {
+  const activationObserved: unknown = request.activationId;
+  const activationOk = acceptActivationIdentity(activationObserved, "activationId", issues);
+  const writerEpoch = acceptCount(request.writerEpoch, "writerEpoch", 1, issues);
   if (!activationOk || writerEpoch === null) return null;
-  return PrimordialObjectFreeze({ activationId: activationField.observed as string, writerEpoch });
+  return PrimordialObjectFreeze({ activationId: activationObserved as string, writerEpoch });
 }
 
-/** One captured availability list: frozen text, read once. */
-function captureTextList(holder: unknown, key: string, label: string, issues: LocatedIssue[]): readonly string[] | null {
-  const field = observeField(holder, key, label, issues);
-  if (!field.ok) return null;
-  const root = acceptRoot(field.observed, label, issues);
-  if (root === null) return null;
-  const snapshot = root.value;
+/**
+ * One availability list: frozen text, parsed from the byte root the entry copied. An absent root is
+ * missing; an unparseable one keeps the issues `acceptRoot` reports.
+ */
+function captureTextList(root: CopiedBytes | undefined, label: string, issues: LocatedIssue[]): readonly string[] | null {
+  if (root === undefined) {
+    appendIssue(issues, { path: label, code: "missing_field", message: `${label} is required` });
+    return null;
+  }
+  const captured = parseCopiedBytes(root);
+  if (!captured.ok) {
+    appendRootIssues(issues, captured.issues, label);
+    return null;
+  }
+  const snapshot = captured.value.value;
   if (!isListLike(snapshot)) {
     appendIssue(issues, { path: label, code: "unsupported_form", message: "expected a list of text" });
     return null;
@@ -1074,23 +1087,24 @@ export interface CapturedRecovery {
   };
 }
 
-/** Reads a recovery request: the exchange it names and the three availability lists. */
-export function captureRecovery(request: unknown, issues: LocatedIssue[]): CapturedRecovery | null {
-  const activationField = observeField(request, "activationId", "activationId", issues);
-  const activationOk = activationField.ok && acceptActivationIdentity(activationField.observed, "activationId", issues);
-  const availableField = observeField(request, "available", "available", issues);
-  if (!availableField.ok) return null;
-  const available = availableField.observed;
-  if (!isRecordLike(available)) {
+/**
+ * Reads a recovery request: the exchange it names and the three availability lists. HOST-INPUT-01:
+ * `request` is the entry copy; `available` is `null` when the host's value was not a non-array object.
+ */
+export function captureRecovery(request: CopiedRecoveryRequest, issues: LocatedIssue[]): CapturedRecovery | null {
+  const activationObserved: unknown = request.activationId;
+  const activationOk = acceptActivationIdentity(activationObserved, "activationId", issues);
+  const available = request.available;
+  if (available === null) {
     appendIssue(issues, { path: "available", code: "unsupported_form", message: "expected the lists of available code" });
     return null;
   }
-  const definitionRevisions = captureTextList(available, "definitionRevisions", "available.definitionRevisions", issues);
-  const runtimeContractRevisions = captureTextList(available, "runtimeContractRevisions", "available.runtimeContractRevisions", issues);
-  const progressCodecs = captureTextList(available, "progressCodecs", "available.progressCodecs", issues);
+  const definitionRevisions = captureTextList(available.definitionRevisions, "available.definitionRevisions", issues);
+  const runtimeContractRevisions = captureTextList(available.runtimeContractRevisions, "available.runtimeContractRevisions", issues);
+  const progressCodecs = captureTextList(available.progressCodecs, "available.progressCodecs", issues);
   if (!activationOk || definitionRevisions === null || runtimeContractRevisions === null || progressCodecs === null) return null;
   return PrimordialObjectFreeze({
-    activationId: activationField.observed as string,
+    activationId: activationObserved as string,
     available: PrimordialObjectFreeze({ definitionRevisions, runtimeContractRevisions, progressCodecs }),
   });
 }

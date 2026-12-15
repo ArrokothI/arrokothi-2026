@@ -86,6 +86,14 @@
  * In the safety-callback scenarios the no-call baseline is the callback's own decision, so
  * `referenceRefusal` requires the reference state to be that decision plus exactly the outer refusal.
  *
+ * ## The entry copy's refusal (HOST-INPUT-01, design 01 §8.8)
+ *
+ * Every swept control copies its host inputs first (`host-input.ts`), with no `try`. A scenario declared
+ * `{ copyRefused: <reason> }` is refused by that copy: its expected decision is the `malformed_value`
+ * refusal with exactly that reason, position 0 and no Execution, and the no-call state, compared whole by
+ * the five part comparisons (`decided`). The reference must be that decision; a run with a fault must
+ * throw that fault or return that decision, with the no-call state either way (`classifyCopyRefusal`).
+ *
  * ## Exit inventory (`exitInventory`)
  *
  * The swept methods' exits are found in the source, not listed by hand:
@@ -189,7 +197,14 @@ export interface Attempt {
 }
 
 /** What the uninjected call must decide. */
-export type Expect = "accepted" | "unchanged" | "replayed" | "unnamed" | { readonly refused: string };
+export type Expect =
+  | "accepted"
+  | "unchanged"
+  | "replayed"
+  | "unnamed"
+  | { readonly refused: string }
+  /** HOST-INPUT-01 (design 01 §8.8): refused by the entry copy with this exact reason. */
+  | { readonly refused?: undefined; readonly copyRefused: string };
 
 export interface Context {
   readonly name: string;
@@ -469,6 +484,17 @@ const withRefusal = (base: State, refusal: RefusalRecord, losing: Context["losin
   setupGrant: base.setupGrant,
   effects: base.effects,
 });
+
+/**
+ * HOST-INPUT-01 (design 01 §8.8): the complete decision a `copyRefused` scenario declares, or `null`: the
+ * entry copy's `malformed_value` refusal with the declared reason, position 0 and no Execution, and the
+ * no-call state.
+ */
+export const copyRefusalOf = (context: Context): Observation | null => {
+  const expect = context.expect;
+  if (typeof expect !== "object" || !("copyRefused" in expect)) return null;
+  return { returned: { kind: "err", refusal: { classification: "malformed_value", reason: expect.copyRefused, position: 0, executionId: null } }, state: context.s0 };
+};
 
 /** K2.1: a state with part of its Effects observation replaced. */
 const withEffects = (state: State, patch: Partial<EffectsState>): State =>
@@ -867,6 +893,8 @@ const receiptOnly = (context: Context): State =>
 export function classify(context: Context, model: SourceModel, attempt: Attempt, ladder = outcomeLadder(context)): Verdict {
   if (context.control === "attemptEffect") return classifyAttempt(context, attempt);
   if (FACADE_CONTROLS.includes(context.control)) return classifyAttempt(context, attempt, controlDecisions);
+  const copyRefusal = copyRefusalOf(context);
+  if (copyRefusal !== null) return classifyCopyRefusal(context, attempt, copyRefusal);
   const observed = attempt.observation;
   if (attempt.k > context.n) {
     if (!CHECKS.quietRepeat(attempt)) return fail("a fault fired past the reference count");
@@ -961,8 +989,9 @@ export function classify(context: Context, model: SourceModel, attempt: Attempt,
  * consumes no position and a recorded row always has its decision, receipt and position. The decisions:
  *
  * - the uninjected decision: the fault was contained without changing it (in a re-entrant inner call);
- * - `unknown_effect`, `s0`: the fault made the key unreadable (`observeOwn` contains it);
- * - threw, `s0`: the fault came before the contract check;
+ * - threw, `s0`: the fault came before the contract check, including inside the entry copy of the owner
+ *   and the key (HOST-INPUT-01: the copy has no `try`, so a key the fault made unreadable is no longer
+ *   answered `unknown_effect`);
  * - `contract_unavailable`, `s0`, with the check's call or not: the check faulted;
  * - threw, `s0` with the check's call: after the check, before the admission was recorded (the commit's
  *   policy decision, consent lookup, receipt or plan, or the apply before its append);
@@ -980,7 +1009,6 @@ export function attemptDecisions(context: Context, k: number): [string, Observat
   const reference = context.reference.state;
   const out: [string, Observation][] = [
     ["a contained fault: the uninjected decision", context.reference],
-    ["the key could not be read: unknown_effect, nothing recorded", { returned: { kind: "ok", value: { attempted: false, reason: "unknown_effect" } }, state: s0 }],
     ["threw before the contract check: the no-call state", { returned: threw(k), state: s0 }],
   ];
   const before = s0.effects;
@@ -1032,11 +1060,11 @@ export function attemptDecisions(context: Context, k: number): [string, Observat
  * - the uninjected decision: the fault was contained without changing it;
  * - threw, `s0`: the fault came before the apply, or inside it before its one append or insert;
  * - threw, the uninjected state: the fault came after the apply, while returning;
- * - consent and withdrawal observe their request own fields only (`observeOwn` contains a fault): an
- *   unreadable Execution ID is the unknown-destination refusal, an unreadable Effect ID `unknown_effect`,
- *   and for consent an unreadable contract or decision `malformed_request`, each recording nothing;
- * - a rule that could not be read is refused `unsupported_form` and changes nothing (`readPolicyRule`
- *   contains a fault).
+ * - HOST-INPUT-01: consent and withdrawal copy their approver or caller and request first, with no `try`,
+ *   so a fault there is thrown before any state is read (the no-call state above); the earlier contained
+ *   answers for an unreadable Execution ID, Effect ID, contract or decision are gone;
+ * - a rule that could not be read is refused `unsupported_form` and changes nothing (the facade's rule
+ *   snapshot in `host-input.ts` keeps the contained failure `readPolicyRule` had, HI01-CHK-01).
  */
 export function controlDecisions(context: Context, k: number): [string, Observation][] {
   const s0 = context.s0;
@@ -1045,18 +1073,31 @@ export function controlDecisions(context: Context, k: number): [string, Observat
     ["threw before the decision was applied: the no-call state", { returned: threw(k), state: s0 }],
     ["threw after the decision was applied", { returned: threw(k), state: context.reference.state }],
   ];
-  if (context.control === "decideConsent" || context.control === "withdrawEffect") {
-    const flag = context.control === "decideConsent" ? "accepted" : "withdrawn";
-    out.push(["the request's Execution could not be read: the unknown-destination refusal, nothing recorded", { returned: { kind: "err", refusal: context.unnamedRefusal }, state: s0 }]);
-    out.push(["the request's Effect could not be read: unknown_effect, nothing recorded", { returned: { kind: "ok", value: { [flag]: false, reason: "unknown_effect" } }, state: s0 }]);
-  }
-  if (context.control === "decideConsent") {
-    out.push(["the request's contract or decision could not be read: malformed_request, nothing recorded", { returned: { kind: "ok", value: { accepted: false, reason: "malformed_request" } }, state: s0 }]);
-  }
   if (context.control === "addPolicyRule") {
     out.push(["the rule could not be read: unsupported_form, nothing changed", { returned: { kind: "ok", value: { accepted: false, code: "unsupported_form", path: "" } }, state: s0 }]);
   }
   return out;
+}
+
+/**
+ * HOST-INPUT-01 (design 01 §8.8): a run of a scenario the entry copy refuses. The copy runs first and has
+ * no `try`, so a fault is thrown out of the entry; a run either throws its injected fault or returns the
+ * declared copy refusal, and leaves the no-call state either way. Without a fault, the run returns the
+ * declared refusal itself.
+ */
+function classifyCopyRefusal(context: Context, attempt: Attempt, refusal: Observation): Verdict {
+  const observed = attempt.observation;
+  if (attempt.k > context.n) {
+    if (!CHECKS.quietRepeat(attempt)) return fail("a fault fired past the reference count");
+    return decided(refusal, observed) ? pass("completed") : fail("the call without a fault reached a decision other than its copy refusal", differing(refusal, observed));
+  }
+  if (!CHECKS.fired(attempt)) return fail(`the fault did not fire (the call made ${attempt.counted} operations)`);
+  if (!CHECKS.sameOperation(attempt, context.labels[attempt.k - 1])) {
+    return fail(`this run's operation ${attempt.k} was ${attempt.fault?.label}, not the reference run's ${context.labels[attempt.k - 1]}`);
+  }
+  if (decided({ returned: threw(attempt.k), state: context.s0 }, observed)) return pass("threw: no-call state");
+  if (decided(refusal, observed)) return pass("refused by the entry copy: nothing recorded");
+  return fail("a call the entry copy refuses left a decision other than its injected fault or its copy refusal, with the no-call state", differing(refusal, observed));
 }
 
 function classifyAttempt(context: Context, attempt: Attempt, decisions: (context: Context, k: number) => [string, Observation][] = attemptDecisions): Verdict {
@@ -1082,6 +1123,13 @@ export function checkContext(context: Context, model: SourceModel): string[] {
   if (context.control === "attemptEffect" || FACADE_CONTROLS.includes(context.control)) {
     if (!CHECKS.referenceKind(context) || !CHECKS.attemptAnswer(context)) {
       violations.push(`the uninjected attempt did not answer ${context.attemptAnswer}: ${JSON.stringify(context.reference.returned).slice(0, 300)}`);
+    }
+    return violations;
+  }
+  const copyRefusal = copyRefusalOf(context);
+  if (copyRefusal !== null) {
+    if (!decided(copyRefusal, context.reference)) {
+      violations.push(`the uninjected call did not return its copy refusal with the no-call state: ${JSON.stringify(context.reference.returned).slice(0, 300)}`);
     }
     return violations;
   }

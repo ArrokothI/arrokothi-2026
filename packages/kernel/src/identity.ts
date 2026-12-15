@@ -28,6 +28,17 @@
  * binding's Kernel-enforced distinction (K1.2-DEC-14); it introduces no universal token format or
  * remote policy backend, which stay K2's (`authority.md`). Like `scopes`, this list is a trusted
  * host input, not caller-observed state.
+ *
+ * HOST-INPUT-01: every entry copies the caller once, before anything else, and accepts plain data only
+ * (`host-input.ts`). Each member must be an own data property; an accessor, an inherited member, a Proxy
+ * caller or list, or a Proxy prototype reached while looking up a member the caller does not own, is
+ * refused without running it (a caller owning every member is accepted over any prototype, and a dense
+ * list over one). Under owner choice 01 the types are checked too:
+ * `namespace` must be a string and `scopes` a list of strings, and each optional list, when present, a
+ * list of strings, at every entry whether or not it uses that power. Present means owned: an own
+ * `cancelScopes: undefined` is refused, although TypeScript allows that spelling here because the
+ * repository sets `exactOptionalPropertyTypes` to false. Empty lists, duplicates and lone surrogates are
+ * accepted, so a plain, well-typed caller is answered as before.
  */
 export interface AuthenticatedCaller {
   readonly namespace: string;
@@ -194,25 +205,33 @@ export const mintReceipt = (boundary: ReceiptBoundary, position: number, executi
     position,
   });
 
-/** Whether the caller may reach Executions bound to `scope`.
+/**
+ * Whether a scope list holds `scope`: the one full scan behind `mayReachScope` and the Kernel's private
+ * `reachesScope` (HOST-INPUT-01; K11-R1-ID-01).
  *
- * `caller` arrives from the host's authentication boundary, not from a request payload, so its
- * scope list is a trusted input rather than caller-observed state; these are ordinary reads of it.
- *
- * Full scan with no early exit: work depends only on `caller.scopes.length`, never on where a
- * match sits. `Array.prototype.includes` would return early on a match, so a hidden record whose
- * scope matches early would cost less than a missing one that scans everything. Scanning all
- * entries keeps hidden and missing lookups on the same control path for the same caller.
- * This normalizes application-level lookup work; it does not claim cryptographic constant-time
- * string comparison or hash-table timing, which JavaScript does not provide.
+ * Full scan with no early exit: work depends only on the list's length, never on where a match sits.
+ * `Array.prototype.includes` would return early on a match, so a hidden record whose scope matches early
+ * would cost less than a missing one that scans everything. Scanning all entries keeps hidden and missing
+ * lookups on the same control path for the same caller. This normalizes application-level lookup work; it
+ * does not claim cryptographic constant-time string comparison or hash-table timing, which JavaScript does
+ * not provide.
  */
-export const mayReachScope = (caller: AuthenticatedCaller, scope: string): boolean => {
+export const scanScopes = (scopes: readonly string[], scope: string): boolean => {
   let allowed = false;
-  for (let index = 0; index < caller.scopes.length; index += 1) {
-    if (caller.scopes[index] === scope) allowed = true;
+  for (let index = 0; index < scopes.length; index += 1) {
+    if (scopes[index] === scope) allowed = true;
   }
   return allowed;
 };
+
+/** Whether the caller may reach Executions bound to `scope`.
+ *
+ * A stateless helper for hosts, and the one exception that keeps the host caller type (HOST-INPUT-01):
+ * no Kernel code calls it. The Kernel copies every caller at entry, refusing a `scopes` that is not a
+ * list of strings, and checks reach on the copy through `reachesScope`. A host that calls this directly
+ * with a string `scopes` gets the scan by character it always got.
+ */
+export const mayReachScope = (caller: AuthenticatedCaller, scope: string): boolean => scanScopes(caller.scopes, scope);
 
 /**
  * Sentinel scope naming no Execution, for normalizing missing-lookup work.

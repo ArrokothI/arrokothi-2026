@@ -4,9 +4,8 @@
  *
  * A rule is data. The Kernel validates it when the host adds it, keeps a frozen copy, and evaluates the
  * rules itself: there is no policy port, so no remote policy source can plug in and no decision waits on
- * one (017). Nothing here calls caller, host or Driver code. `readPolicyRule` reads a host-supplied rule
- * own data only, after refusing a Proxy, so no accessor or trap runs; everything else works on frozen
- * Kernel copies.
+ * one (017). The facade snapshots the host rule in copyRuleEntry. This module validates that
+ * snapshot in readPolicyRule and evaluates frozen Kernel copies.
  *
  * ## The decision
  *
@@ -25,13 +24,11 @@
  * (k ≤ R, insertion sort). The host sets the rules. Accepted proposals supply the request text.
  */
 
-import { identityTextIssue, isProxyValue } from "./canonical-bytes.ts";
-import { appendOwn, defineAt, descriptorValue, isDataDescriptor, readAt } from "./own-array.ts";
+import { identityTextIssue } from "./canonical-bytes.ts";
+import type { CopiedPolicyRule, CopiedRuleMember } from "./host-input.ts";
+import { appendOwn, defineAt, readAt } from "./own-array.ts";
 
 const PrimordialObjectFreeze = Object.freeze;
-const PrimordialGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
-const PrimordialArrayIsArray = Array.isArray;
-const PrimordialReflectOwnKeys = Reflect.ownKeys;
 
 /** The one policy contract this binding supports. */
 export const POLICY_CONTRACT = "arrokothi.policy/k2.2b/1";
@@ -83,9 +80,8 @@ export type PolicyDecision =
   | { readonly permitted: false; readonly policy: "deny" | "no_allow" | "attenuation"; readonly rules: readonly string[] }
   | { readonly permitted: true; readonly allows: readonly string[]; readonly attenuations: readonly string[]; readonly consentRequired: boolean };
 
-const RULE_MEMBERS: readonly string[] = PrimordialObjectFreeze(["ruleId", "contract", "scope", "kind", "operation", "accounts", "revisions", "consent"]);
-/** The three identity-text members, in the order they are checked. */
-const TEXT_MEMBERS: readonly string[] = PrimordialObjectFreeze(["ruleId", "contract", "scope"]);
+/** A rule's declared members, in declaration order; the facade's snapshot reads them in this order. */
+export const RULE_MEMBERS: readonly string[] = PrimordialObjectFreeze(["ruleId", "contract", "scope", "kind", "operation", "accounts", "revisions", "consent"]);
 const NO_IDS: readonly string[] = PrimordialObjectFreeze([] as string[]);
 
 const identityText = (value: unknown): value is string => typeof value === "string" && identityTextIssue(value) === null;
@@ -134,95 +130,83 @@ export const sortedRules = (rules: readonly PolicyRule[]): readonly PolicyRule[]
   return PrimordialObjectFreeze(out);
 };
 
-/** One own data member of a non-Proxy object: absent, its value, or `null` for an accessor. */
-const ownData = (holder: object, key: string): { readonly present: boolean; readonly value: unknown } | null => {
-  const descriptor = PrimordialGetOwnPropertyDescriptor(holder, key);
-  if (descriptor === undefined) return { present: false, value: undefined };
-  if (!isDataDescriptor(descriptor)) return null;
-  return { present: true, value: descriptorValue(descriptor) };
-};
-
-/** A non-empty list of distinct identity text, copied and sorted, or `null`. */
-const textList = (value: unknown): readonly string[] | null => {
-  if (value === null || typeof value !== "object" || isProxyValue(value) || !PrimordialArrayIsArray(value)) return null;
-  const length = ownData(value, "length");
-  if (length === null || typeof length.value !== "number" || length.value < 1) return null;
+/**
+ * A non-empty list of distinct identity text, copied and sorted, or `null`. The snapshot already captured
+ * the elements of a dense own-data array, or `null` for any other shape (HOST-INPUT-01).
+ */
+const textList = (value: readonly unknown[] | null): readonly string[] | null => {
+  if (value === null || value.length < 1) return null;
   const copied: string[] = [];
-  for (let index = 0; index < length.value; index += 1) {
-    const entry = ownData(value, `${index}`);
-    if (entry === null || !entry.present || !identityText(entry.value) || listed(copied, entry.value)) return null;
-    appendOwn(copied, entry.value);
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = readAt(value, index);
+    if (!identityText(entry) || listed(copied, entry)) return null;
+    appendOwn(copied, entry);
   }
   return sortedIds(copied);
 };
 
+/** One identity-text member, appended to `texts`, or its refusal. */
+const textMember = (member: CopiedRuleMember, name: string, texts: string[]): RuleReading | null => {
+  if (!member.present) return refused("missing_member", name);
+  if (!identityText(member.value)) return refused("invalid_text", name);
+  appendOwn(texts, member.value);
+  return null;
+};
+
 /**
- * Validates one host-supplied rule and returns a frozen Kernel copy, or the first refusal: the form,
- * then any accessor or unknown member (in own-key order), then each member in declaration order, then
- * where the constraints sit, then the contract. Reads own data only, after refusing a Proxy.
+ * Validate the snapshot in declaration order, then check constraint placement and contract.
+ * copyRuleEntry handles form and own-key errors first. An inherited declared member fails at
+ * that member. A Proxy prototype fails only if lookup for a missing own member reaches it.
+ * A rule owning every declared member needs no such lookup. List content is checked here.
  */
-export function readPolicyRule(value: unknown): RuleReading {
-  try {
-    if (value === null || typeof value !== "object" || isProxyValue(value) || PrimordialArrayIsArray(value)) return refused("unsupported_form", "");
-    const keys = PrimordialReflectOwnKeys(value);
-    for (let index = 0; index < keys.length; index += 1) {
-      const key = readAt(keys, index);
-      if (typeof key !== "string") return refused("unsupported_form", "");
-      const member = ownData(value, key);
-      if (member === null) return refused("accessor_member", key);
-      if (!listed(RULE_MEMBERS, key)) return refused("unknown_member", key);
-    }
-    const texts: string[] = [];
-    for (let index = 0; index < TEXT_MEMBERS.length; index += 1) {
-      const name = readAt(TEXT_MEMBERS, index) as string;
-      const member = ownData(value, name) as { readonly present: boolean; readonly value: unknown };
-      if (!member.present) return refused("missing_member", name);
-      if (!identityText(member.value)) return refused("invalid_text", name);
-      appendOwn(texts, member.value);
-    }
-    const kindMember = ownData(value, "kind") as { readonly present: boolean; readonly value: unknown };
-    if (!kindMember.present) return refused("missing_member", "kind");
-    const kind = kindMember.value;
-    if (kind !== "allow" && kind !== "deny" && kind !== "attenuate") return refused("invalid_kind", "kind");
-    const operationMember = ownData(value, "operation") as { readonly present: boolean; readonly value: unknown };
-    if (!operationMember.present) return refused("missing_member", "operation");
-    if (!identityText(operationMember.value)) return refused("invalid_text", "operation");
-    let accounts: readonly string[] | null = null;
-    const accountsMember = ownData(value, "accounts") as { readonly present: boolean; readonly value: unknown };
-    if (accountsMember.present) {
-      accounts = textList(accountsMember.value);
-      if (accounts === null) return refused("invalid_list", "accounts");
-    }
-    let revisions: readonly string[] | null = null;
-    const revisionsMember = ownData(value, "revisions") as { readonly present: boolean; readonly value: unknown };
-    if (revisionsMember.present) {
-      revisions = textList(revisionsMember.value);
-      if (revisions === null) return refused("invalid_list", "revisions");
-    }
-    let consent: "required" | null = null;
-    const consentMember = ownData(value, "consent") as { readonly present: boolean; readonly value: unknown };
-    if (consentMember.present) {
-      if (kind === "attenuate" && consentMember.value !== "required") return refused("invalid_consent", "consent");
-      consent = "required";
-    }
-    if (kind !== "attenuate" && revisions !== null) return refused("misplaced_constraint", "revisions");
-    if (kind !== "attenuate" && consentMember.present) return refused("misplaced_constraint", "consent");
-    if (kind === "attenuate" && accounts === null && revisions === null && consent === null) return refused("no_constraint", "");
-    if (readAt(texts, 1) !== POLICY_CONTRACT) return refused("unknown_policy_contract", "contract");
-    const rule: PolicyRule = PrimordialObjectFreeze({
-      ruleId: readAt(texts, 0) as string,
-      contract: readAt(texts, 1) as string,
-      scope: readAt(texts, 2) as string,
-      kind,
-      operation: operationMember.value as string,
-      accounts,
-      revisions,
-      consent,
-    });
-    return PrimordialObjectFreeze({ ok: true as const, rule });
-  } catch {
-    return refused("unsupported_form", "");
+export function readPolicyRule(value: CopiedPolicyRule): RuleReading {
+  const texts: string[] = [];
+  const ruleIdProblem = textMember(value.ruleId, "ruleId", texts);
+  if (ruleIdProblem !== null) return ruleIdProblem;
+  const contractProblem = textMember(value.contract, "contract", texts);
+  if (contractProblem !== null) return contractProblem;
+  const scopeProblem = textMember(value.scope, "scope", texts);
+  if (scopeProblem !== null) return scopeProblem;
+  const kindMember = value.kind;
+  if (!kindMember.present) return refused("missing_member", "kind");
+  const kind = kindMember.value;
+  if (kind !== "allow" && kind !== "deny" && kind !== "attenuate") return refused("invalid_kind", "kind");
+  const operationMember = value.operation;
+  if (!operationMember.present) return refused("missing_member", "operation");
+  if (!identityText(operationMember.value)) return refused("invalid_text", "operation");
+  let accounts: readonly string[] | null = null;
+  const accountsMember = value.accounts;
+  if (accountsMember.present) {
+    accounts = textList(accountsMember.value);
+    if (accounts === null) return refused("invalid_list", "accounts");
   }
+  let revisions: readonly string[] | null = null;
+  const revisionsMember = value.revisions;
+  if (revisionsMember.present) {
+    revisions = textList(revisionsMember.value);
+    if (revisions === null) return refused("invalid_list", "revisions");
+  }
+  let consent: "required" | null = null;
+  const consentMember = value.consent;
+  if (consentMember.present) {
+    if (kind === "attenuate" && consentMember.value !== "required") return refused("invalid_consent", "consent");
+    consent = "required";
+  }
+  if (kind !== "attenuate" && revisions !== null) return refused("misplaced_constraint", "revisions");
+  if (kind !== "attenuate" && consentMember.present) return refused("misplaced_constraint", "consent");
+  if (kind === "attenuate" && accounts === null && revisions === null && consent === null) return refused("no_constraint", "");
+  if (readAt(texts, 1) !== POLICY_CONTRACT) return refused("unknown_policy_contract", "contract");
+  const rule: PolicyRule = PrimordialObjectFreeze({
+    ruleId: readAt(texts, 0) as string,
+    contract: readAt(texts, 1) as string,
+    scope: readAt(texts, 2) as string,
+    kind,
+    operation: operationMember.value as string,
+    accounts,
+    revisions,
+    consent,
+  });
+  return PrimordialObjectFreeze({ ok: true as const, rule });
 }
 
 const sameList = (left: readonly string[] | null, right: readonly string[] | null): boolean => {

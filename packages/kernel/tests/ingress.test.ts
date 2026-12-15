@@ -86,28 +86,25 @@ function assertIngressProxyRefused(
 }
 
 /**
- * `request` with its own `payload` field turned into an accessor: the first read runs `effect`, and
- * every read answers `payload`.
+ * A request with a plain `payload`, and the pollution `effect` that each converted case installs.
  *
- * K1.1-correction-03: this is where a converted case's same-tick side effect now comes from. Capture
- * refuses a payload Proxy before any trap, but request envelopes stay under the envelope rule, which
- * allows an own accessor (owner design check Q7). Ingress (and creation, for the initial input)
- * observes this field inside the boundary call, before the payload root is captured and serialized and
- * before anything is committed, so the effect is live for every step a payload trap used to reach.
+ * HOST-INPUT-01 (design 01 §4): this helper used to give the request an own `payload` accessor whose first
+ * read ran `effect` inside the boundary call. The entry copy now refuses that accessor before it runs (the
+ * refusal row is "HOST-INPUT-01: a payload getter is refused before it runs" in this file). The plain twin
+ * keeps each case's assertions: `effect` runs once when the case evaluates `request` as the call's argument,
+ * inside the case's `try` and immediately before entry, and `reads()` counts that one installation.
  */
-function withPayloadGetter<R extends object>(request: R, payload: unknown, effect: () => void): { request: R; reads: () => number } {
+function withPayloadGetter<R extends object>(request: R, payload: unknown, effect: () => void): { readonly request: R; reads: () => number } {
   let reads = 0;
-  const copy = { ...request } as unknown as Record<string, unknown>;
-  Object.defineProperty(copy, "payload", {
-    get(): unknown {
+  const copy = { ...request, payload } as unknown as R;
+  return {
+    get request() {
       reads += 1;
       if (reads === 1) effect();
-      return payload;
+      return copy;
     },
-    enumerable: true,
-    configurable: true,
-  });
-  return { request: copy as unknown as R, reads: () => reads };
+    reads: () => reads,
+  };
 }
 
 describe("K1.1-C2 accepting one input", () => {
@@ -586,7 +583,7 @@ describe("K1.1-C2 ingress does not depend on what the Execution is doing", () =>
     } finally {
       Object.keys = realKeys;
     }
-    assert.equal(sneaky.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(sneaky.reads(), 1, "the pollution was installed once, immediately before entry");
     assert.equal(replacedAcross, true, "the replacement was live across the boundary call");
     assert.equal(first!.replayed, false);
     assert.deepEqual(view(kernel, executionId).mailbox[1]?.payload, { a: 1 });
@@ -670,7 +667,7 @@ describe("K11-R6-STATE-02 accepted input is retained as own data", () => {
     } finally {
       trap?.restore();
     }
-    assert.equal(sneaky.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(sneaky.reads(), 1, "the pollution was installed once, immediately before entry");
 
     assert.equal(submitted!.replayed, false);
     assert.equal(submitted!.acceptancePosition, 2);
@@ -752,7 +749,7 @@ describe("K11-R6-STATE-02 accepted input is retained as own data", () => {
     } finally {
       trap?.restore();
     }
-    assert.equal(initial.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(initial.reads(), 1, "the pollution was installed once, immediately before entry");
 
     assert.equal(created!.replayed, false);
     const view = accepted(kernel.inspect(author, created!.executionId));
@@ -849,7 +846,7 @@ describe("K11-R7-STATE-03 ingress under inherited descriptor-field pollution", (
       pollution?.restore();
     }
 
-    assert.equal(polluting.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(polluting.reads(), 1, "the pollution was installed once, immediately before entry");
     assert.equal(seen.hostile, true, "descriptor conversion threw for the whole ingress call");
     assert.equal(submitted!.replayed, false);
     assert.equal(submitted!.acceptancePosition, 2);
@@ -962,21 +959,45 @@ describe("K11-R16-ID-01 ingress diagnostics never throw on caller-owned values",
     assert.deepEqual(after.receipts, before.receipts, "and mints no receipt");
   });
 
-  test("an unreadable or absent ingress envelope answers as an unknown destination", () => {
+  test("an unreadable ingress envelope is refused by the copy; an absent one answers as an unknown destination", () => {
     const kernel = coordinator();
     const { executionId } = start(kernel);
 
+    // HOST-INPUT-01 (design 01 §4): a revoked request is a Proxy, refused by the entry copy; was unknown_destination.
     const revoked = refused(kernel.submitInput(author, revokedProxy() as never));
-    assert.equal(revoked.classification, "unknown_destination");
-    assert.equal(revoked.position, 0);
-    assert.equal(revoked.executionId, null);
+    assert.deepEqual(revoked, { classification: "malformed_value", reason: "host input request is a Proxy; the Kernel accepts plain data only", position: 0, executionId: null });
 
     const missing = refused(kernel.submitInput(author, null as never));
     assert.equal(missing.classification, "unknown_destination");
-    assert.deepEqual({ ...missing }, { ...revoked }, "identical to any destination that does not exist");
+    assert.equal(missing.position, 0);
+    assert.equal(missing.executionId, null);
+    const absent = refused(kernel.submitInput(author, { destination: "execution-404", requestKey: "x", kind: "k", payload: {} }));
+    assert.deepEqual({ ...missing }, { ...absent }, "identical to any destination that does not exist");
 
     const after = view(kernel, executionId);
     assert.equal(after.mailbox.length, 1, "nothing was queued behind the refusals");
     assert.deepEqual(after.refusals, [], "an unresolvable destination records no refusal against the Execution");
+  });
+});
+
+describe("HOST-INPUT-01 (design 01 §4): the converted payload getters", () => {
+  test("HOST-INPUT-01: a payload getter is refused before it runs", () => {
+    const kernel = coordinator();
+    const { executionId } = start(kernel);
+    const before = view(kernel, executionId);
+    let reads = 0;
+    const content: Record<string, unknown> = { destination: executionId, requestKey: "getter", kind: "k" };
+    Object.defineProperty(content, "payload", {
+      get(): unknown {
+        reads += 1;
+        throw new Error("the payload getter must not run");
+      },
+      enumerable: true,
+      configurable: true,
+    });
+    const refusal = refused(kernel.submitInput(author, content as never));
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input request.payload is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(reads, 0);
+    assert.deepEqual(view(kernel, executionId), before);
   });
 });

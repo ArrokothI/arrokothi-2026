@@ -38,6 +38,7 @@
     "tests/fixtures/packet-tools/capture-trace-controls.json",
     "packages/kernel/tests/binding-facade.ts",
     "packages/kernel/tests/zone-inventory.ts",
+    "packages/kernel/tests/host-input-entries.ts",
     "packages/sdk/tests/wrapper-roots.ts",
     "packages/sdk/tests/value-capture-inventory.ts",
     "packages/sdk/tests/wrapper-boundary-split.test.ts",
@@ -1519,7 +1520,7 @@
       "id": "value-cost.c1.dispatch",
       "category": "value-cost",
       "assertion": "value-cost.c1.dispatch.converted-tests",
-      "source": "K1.1-correction-03 design check C1: the 2 converted Proxy-instrument tests of packages/kernel/tests/dispatch.test.ts still kill the mutants their originals killed at B",
+      "source": "K1.1-correction-03 design check C1: the 2 converted Proxy-instrument tests of packages/kernel/tests/dispatch.test.ts still kill the mutants their originals killed at B. HOST-INPUT-01 owner choice 04 (docs/development/work/HOST-INPUT-01/owner-choice-04.md): RC-ELEMENT-READ leaves this case; the plain twins install their intrinsic replacement before entry, so the facade precondition that killed it is never credited, and the six other C1 cases still kill it.",
       "input": {
         "file": "packages/kernel/tests/dispatch.test.ts",
         "pattern": "^(?:K11-R2-VAL-02 Activation, redelivery and inspection carry exactly the value whose bytes were bound|K11-R5-STATE-01 an Object\\.freeze replacement installed in the creation call cannot leave the Activation mutable)$"
@@ -1557,23 +1558,6 @@
           "after": "    inputId: { ...(entry.inputId as InputId) },\n    kind: entry.kind,\n    payload: PrimordialObjectFreeze({ ...((entry.payload as CanonicalValue).value as object) }) as BoundaryValue,",
           "operator": "c1-ablation",
           "name": "C-VIEW-PAYLOAD-COPY (C1: killed by the dispatch converted tests at B and at C)"
-        },
-        {
-          "id": "mutation-67598e7b97e00c3a134210920e8f76e007ff9bfc6082c87d86b7906b2a66719c",
-          "edits": [
-            {
-              "path": "packages/sdk/src/internal/value-capture.ts",
-              "before": "  return { descriptor, read: (container as Record<string, unknown>)[key] };",
-              "after": "  return { descriptor, read: undefined };"
-            },
-            {
-              "path": "packages/sdk/src/internal/value-capture.ts",
-              "before": "  return { read: (container as Record<string, unknown>)[key] };",
-              "after": "  return { read: undefined };"
-            }
-          ],
-          "operator": "c1-ablation",
-          "name": "RC-ELEMENT-READ (C1: killed by the dispatch converted tests at B and at C)"
         }
       ]
     },
@@ -1946,10 +1930,10 @@
           "name": "MD8-catch-label-describes-container (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
         {
-          "id": "mutation-0c93b43b203b3054b6fcb0821020d05ff53d576198f7d184a466e1482eb65173",
+          "id": "mutation-089062e47e2af334330a41ea48fc75e1327570300ce13ebfd98b06c66752ef50",
           "path": "packages/kernel/src/coordinator.ts",
-          "before": "    const record = this.#visible(caller, executionSeen.observed as string);",
-          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(caller, executionSeen.observed as string);",
+          "before": "    const record = this.#visible(actor, executionSeen.observed as string);",
+          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(actor, executionSeen.observed as string);",
           "operator": "c1-ablation",
           "name": "MO1-outcome-captured-before-visibility (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
@@ -1962,10 +1946,10 @@
           "name": "MO2-emissions-skipped-after-refused-progress (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
         {
-          "id": "mutation-45f82a5c0362a2761040a8291410d67166ab6ce5c53815d4f7c637569b6dc1af",
+          "id": "mutation-9a65382abb955f067c3df38afb2cf4d7e467d8cd54d1b812de13b247d998d474",
           "path": "packages/kernel/src/outcome.ts",
-          "before": "  const runtimeContractRevisions = captureTextList(available, \"runtimeContractRevisions\", \"available.runtimeContractRevisions\", issues);",
-          "after": "  const runtimeContractRevisions = definitionRevisions === null ? null : captureTextList(available, \"runtimeContractRevisions\", \"available.runtimeContractRevisions\", issues);",
+          "before": "  const runtimeContractRevisions = captureTextList(available.runtimeContractRevisions, \"available.runtimeContractRevisions\", issues);",
+          "after": "  const runtimeContractRevisions = definitionRevisions === null ? null : captureTextList(available.runtimeContractRevisions, \"available.runtimeContractRevisions\", issues);",
           "operator": "c1-ablation",
           "name": "MR1-recovery-short-circuits-lists (C1: killed by the value-diagnostic-work converted tests at B and at C)"
         },
@@ -2108,10 +2092,10 @@
       "failure_exit": 17,
       "mutants": [
         {
-          "id": "mutation-0c93b43b203b3054b6fcb0821020d05ff53d576198f7d184a466e1482eb65173",
+          "id": "mutation-089062e47e2af334330a41ea48fc75e1327570300ce13ebfd98b06c66752ef50",
           "path": "packages/kernel/src/coordinator.ts",
-          "before": "    const record = this.#visible(caller, executionSeen.observed as string);",
-          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(caller, executionSeen.observed as string);",
+          "before": "    const record = this.#visible(actor, executionSeen.observed as string);",
+          "after": "    captureOutcome(envelope as object, this.#emissionsPerOutcome);\n    const record = this.#visible(actor, executionSeen.observed as string);",
           "operator": "c1-ablation",
           "name": "MO1-outcome-captured-before-visibility (C1: killed by the value-refusal-cost converted tests at B and at C)"
         },

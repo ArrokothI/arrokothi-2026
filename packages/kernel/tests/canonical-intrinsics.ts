@@ -4,7 +4,8 @@
 import ts from "typescript";
 import { resolve } from "node:path";
 import { buildZone, typeErrors } from "./zone-analysis.ts";
-export const CODEC_FILES = ['canonical-bytes.ts','values.ts','value-types.ts','envelope.ts','own-array.ts'].map(name => resolve(import.meta.dirname, '../src', name));
+// HOST-INPUT-01: `host-marker.ts` is a transitive local helper of `envelope.ts` (identity text names a copy's marker).
+export const CODEC_FILES = ['canonical-bytes.ts','values.ts','value-types.ts','envelope.ts','own-array.ts','host-marker.ts'].map(name => resolve(import.meta.dirname, '../src', name));
 const functionLike = (n: ts.Node): boolean => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n) || ts.isConstructorDeclaration(n);
 const typePosition = (n: ts.Node): boolean => {
   for (let p: ts.Node | undefined = n; p !== undefined; p = p.parent) {

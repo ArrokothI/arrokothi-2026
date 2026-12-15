@@ -438,7 +438,8 @@ function sweep(prepared: Prepared, exitId: string | null, examples: Record<strin
 
 // -- Main --------------------------------------------------------------------
 
-const chosen = kit.SCENARIOS.filter((scenario) => selected === undefined || selected.some((part) => (part.startsWith("=") ? scenario.name === part.slice(1) : scenario.name.includes(part))));
+// A part names scenarios by substring, `=` by exact name; a `!` part excludes every scenario whose name contains it.
+const chosen = kit.SCENARIOS.filter((scenario) => selected === undefined || (selected.some((part) => !part.startsWith("!") && (part.startsWith("=") ? scenario.name === part.slice(1) : scenario.name.includes(part))) && !selected.some((part) => part.startsWith("!") && scenario.name.includes(part.slice(1)))));
 const prepared = chosen.map(prepare);
 coverageOn = false;
 post("Profiler.stopPreciseCoverage");

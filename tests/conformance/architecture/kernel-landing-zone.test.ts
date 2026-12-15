@@ -157,12 +157,12 @@ describe("K1.0 target Kernel landing zone", () => {
     // `outcome.ts`, which reads the Outcome envelope and the exchange controls, and `envelope.ts`,
     // which holds the own-field observation helpers K1.1 wrote in `coordinator.ts` so both boundaries
     // share one copy. K1.3 added `time.ts`, the injected clock's reading, and `waits.ts`, the pure wait
-    // semantics (eligibility, the alternative grammar, wait-ended selection). K2.1: `effect-dispatch.ts` (its factory, `effect-mode.ts` since K2.2b, is not reachable). K2.2a: `operation-port.ts`, the internal operation-contract port. K2.2b: `admission.ts`, the policy rules and their decision.
+    // semantics (eligibility, the alternative grammar, wait-ended selection). K2.1: `effect-dispatch.ts` (its factory, `effect-mode.ts` since K2.2b, is not reachable). K2.2a: `operation-port.ts`, the internal operation-contract port. K2.2b: `admission.ts`, the policy rules and their decision. HOST-INPUT-01: `host-input.ts`, the entry copies, and `host-marker.ts`, the scalar markers the codec scope may import.
     assert.deepEqual(files, [
       "packages/kernel/src/admission.ts", "packages/kernel/src/canonical-bytes.ts",
       "packages/kernel/src/coordinator.ts",
       "packages/kernel/src/driver.ts", "packages/kernel/src/effect-dispatch.ts",
-      "packages/kernel/src/envelope.ts",
+      "packages/kernel/src/envelope.ts", "packages/kernel/src/host-input.ts", "packages/kernel/src/host-marker.ts",
       "packages/kernel/src/identity.ts",
       "packages/kernel/src/index.ts",
       "packages/kernel/src/inspection.ts",

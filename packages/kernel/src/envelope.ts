@@ -1,18 +1,14 @@
 /**
- * Reading a caller-owned request envelope: own fields only, each observed once.
+ * Runtime Outcome observation, trusted configuration lookup and issue rendering.
  *
- * These helpers were written for K1.1's creation, ingress and dispatch boundaries and moved here
- * unchanged in behavior when K1.2 added the Outcome envelope (`outcome.ts`), so both boundaries hold
- * one rule rather than two copies of it. The issue type they append is widened from `ValueIssue` to
- * `LocatedIssue` for the same reason: an Outcome envelope can be wrong in ways that are not
- * boundary-value codes (an unknown field, a duplicate Emission key), and those issues share the
- * list and the rendering.
- *
- * Everything here runs after caller-owned state may have been observed in the same tick, so it
- * follows the zone's rule (see `coordinator.ts`): load-time references and own-data lists only.
- * `hostMember` applies the same rule to an optional member of a trusted host object (amendment 02).
+ * K1.1 also used envelope observation for host requests. HOST-INPUT-01 moved those
+ * requests, dispatch options and actor powers to the entry copy in host-input.ts.
+ * Outcome fields still use observeOwn. Optional Driver methods and limits use hostMember.
+ * LocatedIssue combines boundary-value issues with Outcome issues such as duplicate
+ * Emission keys. The zone uses load-time references and own-data lists.
  */
 
+import { markedReceived } from "./host-marker.ts";
 import { appendAllOwn, appendOwn, descriptorGetter, descriptorValue, isDataDescriptor, readAt } from "./own-array.ts";
 import { identityTextIssue, isProxyValue, type ValueIssue } from "./values.ts";
 
@@ -181,10 +177,15 @@ export function acceptIdentityText(value: unknown, label: string, issues: Locate
     // then describe the target. Total classification (K11-R16-ID-01): the classifier runs on
     // caller-owned values, so any throw must become the same located refusal — never an exception
     // escaping the boundary.
+    // HOST-INPUT-01: an entry copy holds an object or function scalar as a frozen marker that already
+    // names it, so the reason describes what the host passed, unchanged, without reading it again.
+    const marked = markedReceived(value);
     let received: string;
     try {
       received =
-        value === null
+        marked !== null
+          ? marked
+          : value === null
           ? "null"
           : (typeof value === "object" || typeof value === "function") && isProxyValue(value)
             ? "a Proxy"
@@ -222,24 +223,12 @@ export function acceptActivationIdentity(value: unknown, label: string, issues: 
 }
 
 /**
- * One caller-owned envelope field, observed from the envelope's own data only.
+ * Observe one Runtime envelope field. An inherited field or a missing holder counts
+ * as absent (KC1-DEC-6). An own getter may run, as may Proxy traps. A failed read
+ * sets `threw` for the consumer. For example, observeField appends a located issue.
  *
- * The envelope is caller-owned state: on a revoked Proxy, or under a throwing getter, the read
- * itself throws. That failure is a fact *about this field*, so it is recorded as a located
- * `unstable_representation` issue rather than thrown out of the boundary (K11-R16-ID-01).
- *
- * A field the envelope does not own itself is missing — even when a prototype above it would
- * answer. Ordinary reads consult the whole chain, so ambient `Object.prototype`/`Array.prototype`
- * pollution (residue or same-tick trap-installed) would otherwise steer missing fields into
- * acceptances the caller never spelled: `dispatch({})` accepted by an ambient `bound`,
- * `create({})` accepted by ambient identity text, `dispatch([])` answered through the
- * `Array.prototype` chain (R3-BLOCKING). An envelope that carries a field only by inheritance
- * therefore reads exactly as one that omits it (KC1-DEC-6).
- *
- * A `null`/`undefined` holder owns no fields and observes as `undefined`, so the field validator
- * refuses it as malformed rather than the boundary throwing a `TypeError`. A primitive holder
- * likewise owns no text field. An own accessor still runs — a `get bound()` is the allowed caller
- * observation the single-observation rule already accounts for — and its throw maps the same way.
+ * Dispatch uses copyDispatchEntry instead. A bound getter is refused without invoking it,
+ * and a bound inherited from a custom prototype is refused as inherited.
  */
 export function observeOwn(holder: unknown, key: string): { readonly present: boolean; readonly observed: unknown; readonly threw: boolean } {
   try {
@@ -271,24 +260,13 @@ const PrimordialFunctionPrototype = Function.prototype;
 const PrimordialGetPrototypeOf = Object.getPrototypeOf;
 
 /**
- * One optional member of a trusted host object, never answered by an ambient built-in prototype.
+ * Trusted configuration, Driver, clock and port lookup (DEC-8). Walk own descriptors
+ * up the chain, stopping before Object.prototype and Function.prototype so ambient
+ * properties cannot supply a missing option or method. Value lookup calls a getter
+ * with the original holder as receiver. Presence alone suffices for a retired option.
  *
- * The authenticated caller, the coordinator options and the Driver are trusted host inputs, not
- * caller observations: what the host put on them is the host's answer, including members a class
- * supplies through its prototype. An *optional* member the host left out is a different matter. An
- * ordinary read of an absent member walks on to `Object.prototype`, which every caller can write,
- * so ambient state would answer for the host (amendment 02, correction DEC-8): residue
- * `Object.prototype.controlScopes` granted control power, an inherited `isSafeToReplace` installed
- * by the very takeover request being observed established a safety the Driver never declared, and
- * inherited `mailboxCapacity`/`emissionsPerOutcome` declared limits nobody configured.
- *
- * So the lookup follows the holder's own prototype chain, one own descriptor at a time, and stops
- * before `Object.prototype` and `Function.prototype`, the built-in roots every object literal,
- * class instance and function inherits from. A data member answers its value; an accessor member
- * runs with the holder as receiver, as an ordinary read would (trusted host code). A member found
- * nowhere below those roots is absent. Descriptor fields are read through `own-array.ts`, never
- * directly. Required host members (`namespace`, `scopes`, `driver`, `deliver`) are owned by
- * contract and are read ordinarily: an ambient member cannot shadow one the host supplies.
+ * Actor powers follow the entry-copy rule in host-input.ts. An inherited power on
+ * the host's own prototype is a copy refusal.
  */
 export function hostMember(holder: object, key: string, mode: "value" | "presence" = "value"): unknown {
   let current: object | null = holder;

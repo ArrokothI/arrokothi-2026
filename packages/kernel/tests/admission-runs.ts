@@ -43,6 +43,7 @@ import type {
   WithdrawAnswer,
   WithdrawalRecord,
 } from "../src/effect-mode.ts";
+import { counter, countingGetter, countingProxy, type Counter } from "./counting.ts";
 import { accepted, caller, recordingDriver } from "./harness.ts";
 import { ALLOW_REPORT, author, bytes, dispatchNext, effect, effectKernel, effectsOf, envelope, KIT_OPERATION, openExchange, rule, submit, type EffectKernel, type Open } from "./effects-kit.ts";
 
@@ -75,7 +76,7 @@ type Port = (request: OperationCheckRequest, real: (request: OperationCheckReque
 
 const CATALOG_PORT: Port = (request, real) => real(request);
 
-interface FixtureOptions {
+export interface FixtureOptions {
   readonly fixture?: "F0" | "F1";
   /** Replaces the fixture's rules. */
   readonly rules?: readonly Record<string, unknown>[];
@@ -89,7 +90,7 @@ interface FixtureOptions {
   readonly outcome?: boolean;
 }
 
-interface Fixture {
+export interface Fixture {
   readonly env: EffectKernel;
   readonly open: Open;
   /** The owner the kit claimed (epoch 1). */
@@ -109,7 +110,7 @@ interface Fixture {
 
 const P0 = (): Record<string, unknown> => effect("p0", { account: "acct-a" });
 
-function fixture(options: FixtureOptions = {}): Fixture {
+export function fixture(options: FixtureOptions = {}): Fixture {
   const holder: { fx: Fixture | null } = { fx: null };
   const rules = options.rules ?? (options.fixture === "F1" ? [ALLOW_REPORT, NEEDS_CONSENT] : [ALLOW_REPORT]);
   const env = effectKernel({
@@ -152,7 +153,7 @@ function fixture(options: FixtureOptions = {}): Fixture {
 }
 
 /** A plain key of one of the fixture's proposals. */
-const keyOf = (fx: Fixture, proposalKey = "p0"): EffectKey => ({ executionId: fx.executionId, effectId: effectIdOf(fx.executionId, fx.open.activationId, proposalKey) });
+export const keyOf = (fx: Fixture, proposalKey = "p0"): EffectKey => ({ executionId: fx.executionId, effectId: effectIdOf(fx.executionId, fx.open.activationId, proposalKey) });
 
 /** Restarts the case's call counts after setup steps. */
 const rebase = (fx: Fixture): void => {
@@ -187,7 +188,7 @@ export function answerText(fx: Fixture, answer: EffectAttemptAnswer): string {
 const policyText = (change: PolicyChange): string => (change.accepted ? (change.changed ? `v${change.version}` : `same@v${change.version}`) : change.code);
 
 /** A consent answer; a repeat names whether it returned the first record object for the pair. */
-function consentText(fx: Fixture, result: Result<ConsentAnswer, RefusalRecord>): string {
+export function consentText(fx: Fixture, result: Result<ConsentAnswer, RefusalRecord>): string {
   if (!result.ok) return result.error.classification;
   const answer = result.value;
   if (!answer.accepted) return answer.reason;
@@ -199,7 +200,7 @@ function consentText(fx: Fixture, result: Result<ConsentAnswer, RefusalRecord>):
 }
 
 /** A withdrawal answer; a repeat names whether it returned the first record object. */
-function withdrawText(fx: Fixture, result: Result<WithdrawAnswer, RefusalRecord>): string {
+export function withdrawText(fx: Fixture, result: Result<WithdrawAnswer, RefusalRecord>): string {
   if (!result.ok) return result.error.classification;
   const answer = result.value;
   if (answer.withdrawn) {
@@ -232,13 +233,55 @@ function measure(fx: Fixture): string {
   ].join("; ");
 }
 
+// -- HOST-INPUT-01: the refusal-row grammar (host-input-cases.json) -----------------------------------------------
+
+/** A Result refusal: `refused:<classification>@<position>/<E | Eb | Ea | -, the Execution ID>[<reason>]`. */
+export function refusalText(refusal: RefusalRecord, labels: Readonly<Record<string, string>> = {}): string {
+  const id = refusal.executionId === null ? "-" : (labels[refusal.executionId] ?? refusal.executionId);
+  return `refused:${refusal.classification}@${refusal.position}/${id}[${refusal.reason}]`;
+}
+
+/** What `state=` compares: the Execution's counters, the policy version, the epoch and the pending lists. */
+export interface Counters {
+  readonly version: number;
+  readonly acceptance: number;
+  readonly refusal: number;
+  readonly policy: number;
+  readonly epoch: number;
+  readonly pending: string;
+}
+
+export function countersOf(env: EffectKernel, state: KernelState, executionId: string): Counters {
+  const reader = state.find(executionId);
+  assert.ok(reader, "the measured Execution exists");
+  return {
+    version: reader.version,
+    acceptance: reader.nextAcceptancePosition,
+    refusal: reader.nextRefusalPosition,
+    policy: env.facade.inspectPolicy("tenant-a").version,
+    epoch: state.dispatch.epoch,
+    pending: JSON.stringify({ effects: env.facade.pendingEffects(), timers: env.kernel.pendingTimers() }),
+  };
+}
+
+/**
+ * `same`, `refused+1` (one refusal recorded: the next refusal position and the Execution's version each
+ * advanced by one, and nothing else changed) or `changed`.
+ */
+export function stateText(before: Counters, after: Counters): string {
+  const rest = (counters: Counters) => JSON.stringify({ ...counters, refusal: 0, version: 0 });
+  if (rest(before) !== rest(after)) return "changed";
+  if (after.refusal === before.refusal && after.version === before.version) return "same";
+  return after.refusal === before.refusal + 1 && after.version === before.version + 1 ? "refused+1" : "changed";
+}
+
 const terminal = (fx: Fixture): boolean => TERMINAL.has(accepted(fx.env.kernel.inspect(author, fx.executionId)).state);
 
 /** The acceptance position of a probe input submitted now. */
-const probe = (fx: Fixture, requestKey = "probe"): number =>
+export const probe = (fx: Fixture, requestKey = "probe"): number =>
   accepted(fx.env.kernel.submitInput(author, { destination: fx.executionId, requestKey, kind: "application.note", payload: bytes({ probe: requestKey }) })).acceptancePosition;
 
-const next = (fx: Fixture): string => (terminal(fx) ? "ended" : `${probe(fx)}`);
+export const next = (fx: Fixture): string => (terminal(fx) ? "ended" : `${probe(fx)}`);
 
 /** Measures, then `again` (one more `attemptEffect(O1, p0)`), then the probe. */
 function finish(fx: Fixture, ans: string, ctl: readonly string[]): string {
@@ -247,20 +290,20 @@ function finish(fx: Fixture, ans: string, ctl: readonly string[]): string {
   return `ans=${ans}; ctl=${ctl.length === 0 ? "-" : ctl.join("|")}; ${measured}; again=${again}; next=${next(fx)}`;
 }
 
-const attemptText = (fx: Fixture, proposalKey = "p0", owner: unknown = fx.O1): string => answerText(fx, fx.env.facade.attemptEffect(owner as DispatchOwner, keyOf(fx, proposalKey)));
+export const attemptText = (fx: Fixture, proposalKey = "p0", owner: unknown = fx.O1): string => answerText(fx, fx.env.facade.attemptEffect(owner as DispatchOwner, keyOf(fx, proposalKey)));
 
 // -- Controls -----------------------------------------------------------------------------------------------------
 
 type Control = (fx: Fixture) => string;
 
-const kit = (fx: Fixture): string => fx.env.catalog.inspect(KIT_OPERATION, "2")?.contract as string;
+export const kit = (fx: Fixture): string => fx.env.catalog.inspect(KIT_OPERATION, "2")?.contract as string;
 
 const decide = (fx: Fixture, who: Approver, decision: unknown, proposalKey = "p0", contract: unknown = kit(fx)): string =>
   consentText(fx, fx.env.facade.decideConsent(who, { ...keyOf(fx, proposalKey), contract, decision }));
 
 const withdraw = (fx: Fixture, who: AuthenticatedCaller = author, key: unknown = keyOf(fx)): string => withdrawText(fx, fx.env.facade.withdrawEffect(who, key));
 
-function cancel(fx: Fixture): string {
+export function cancel(fx: Fixture): string {
   const result = fx.env.kernel.cancelExecution(author, fx.executionId);
   if (!result.ok) return result.error.classification;
   return result.value.cancellation === null ? `unchanged:${result.value.state}` : `cancelled@${result.value.cancellation.position}`;
@@ -385,7 +428,7 @@ RUNS["RV-NEST-SAME-I"] = () => matrix("I", [nested("p0")]);
 
 // R01-04: retain the live reader used by this fixture only. Restore the prototype
 // before the measured schedule, even when setup fails (see state-plans.test.ts).
-function trackedFixture(options: FixtureOptions) {
+export function trackedFixture(options: FixtureOptions) {
   const apply = KernelState.prototype.apply;
   let state: KernelState | undefined;
   KernelState.prototype.apply = function (plan) {
@@ -663,10 +706,10 @@ RUNS["PG-UNCONSTRAINED.constrained"] = pg([allow("A8", ["a"])], {});
 RUNS["PG-NONE"] = pg([], { account: "a" });
 
 /** A refused change, or the change's version text. */
-const changeText = (env: EffectKernel, change: PolicyChange): string =>
+export const changeText = (env: EffectKernel, change: PolicyChange): string =>
   change.accepted ? policyText(change) : `refused ${change.code} @${change.path} ver=${env.facade.inspectPolicy("tenant-a").version}`;
 
-const ledger = (rules: readonly Record<string, unknown>[] = []): EffectKernel => effectKernel({ rules });
+export const ledger = (rules: readonly Record<string, unknown>[] = []): EffectKernel => effectKernel({ rules });
 
 RUNS["PG-CONTRACT"] = () => {
   const env = ledger();
@@ -715,7 +758,7 @@ RUNS["PG-INSPECT"] = () => {
   return `ver=${view.version}; rules=${view.rules.map((entry) => entry.ruleId).join(",")}; accounts=${held?.accounts?.join(",") ?? "-"}; frozen=${frozen ? "yes" : "no"}`;
 };
 
-const SHAPE_BASE = (): Record<string, unknown> => allow("S1");
+export const SHAPE_BASE = (): Record<string, unknown> => allow("S1");
 const without = (member: string): Record<string, unknown> => {
   const copy = SHAPE_BASE();
   delete copy[member];
@@ -753,6 +796,48 @@ const SHAPES: Readonly<Record<string, () => unknown>> = {
   "consent-other": () => attenuate("S1", { consent: "optional" }),
   "attenuate-bare": () => rule("S1", "attenuate"),
 };
+// HOST-INPUT-01 (design 01 §8.11): shapes the facade's snapshot refuses, and plain mixed failures that
+// keep today's order. A row that names `reads` counts the getters and traps the call ran.
+const COUNTED_SHAPES: Readonly<Record<string, (count: Counter) => unknown>> = {
+  "accounts-inherited": () => Object.assign(Object.create({ accounts: ["acct-b"] }) as object, SHAPE_BASE()),
+  "consent-inherited-getter": (count) => {
+    class Attenuation {
+      readonly ruleId: string;
+      readonly contract: unknown;
+      readonly scope: unknown;
+      readonly kind: unknown;
+      readonly operation: unknown;
+      readonly accounts: readonly string[];
+      constructor() {
+        const members = attenuate("S1", {});
+        this.ruleId = "S1";
+        this.contract = members.contract;
+        this.scope = members.scope;
+        this.kind = members.kind;
+        this.operation = members.operation;
+        this.accounts = ["a"];
+      }
+    }
+    countingGetter(Attenuation.prototype, "consent", "required", count);
+    return new Attenuation();
+  },
+  "proxy-prototype": (count) => Object.setPrototypeOf(SHAPE_BASE(), countingProxy({}, count)) as object,
+  "extra-key-invalid-kind": () => ({ ...SHAPE_BASE(), kind: "grant", priority: 1 }),
+  // eslint-disable-next-line no-sparse-arrays
+  "accounts-hole": () => ({ ...SHAPE_BASE(), accounts: [, "a"] }),
+  "accounts-accessor-element": (count) => ({ ...SHAPE_BASE(), accounts: countingGetter([] as string[], 0, "a", count) }),
+  "revisions-proxy": (count) => attenuate("S1", { revisions: countingProxy(["2"], count) }),
+  "kind-before-accounts-proxy": (count) => ({ ...SHAPE_BASE(), kind: "grant", accounts: countingProxy(["a"], count) }),
+};
+const COUNTS_READS = new Set(["consent-inherited-getter", "proxy-prototype", "accounts-accessor-element", "revisions-proxy", "kind-before-accounts-proxy"]);
+for (const [name, make] of Object.entries(COUNTED_SHAPES)) {
+  RUNS[`PG-SHAPE.${name}`] = () => {
+    const env = ledger();
+    const count = counter();
+    const text = changeText(env, env.facade.addPolicyRule(make(count)));
+    return COUNTS_READS.has(name) ? `${text} reads=${count.reads}` : text;
+  };
+}
 for (const [name, make] of Object.entries(SHAPES)) {
   RUNS[`PG-SHAPE.${name}`] = () => {
     const env = ledger();
@@ -770,7 +855,7 @@ function sequence(options: FixtureOptions, steps: (fx: Fixture, ctl: string[]) =
   return finish(fx, ans, ctl);
 }
 
-const F1: FixtureOptions = { fixture: "F1" };
+export const F1: FixtureOptions = { fixture: "F1" };
 const twoEffects = (p0: Record<string, unknown>, p1: Record<string, unknown>): FixtureOptions => ({ fixture: "F1", effects: [effect("p0", p0), effect("p1", p1)] });
 
 /** Approve p0, then attempt p0 and p1. */
@@ -1307,91 +1392,47 @@ RUNS["CI-STRUCT"] = () => {
   return `b-block=present; extension=${guarded ? "guarded" : "unguarded"}`;
 };
 
-// Review B-01, controls.mjs. A normal namespace accessor can complete another control.
-for (const [outer, inner] of [["approve", "withdraw"], ["withdraw", "approve"], ["approve", "deny"]] as const) {
+// Review B-01 and B-02, controls.mjs: a namespace accessor that would complete another control while
+// attribution runs. HOST-INPUT-01 (design 01 §3, §8.9): the entry copy refuses the accessor before it
+// runs, so the nested control never happens, nothing is recorded, and the next attempt meets the fixture
+// unchanged. ABL-B15 and ABL-B16, which needed these schedules, are retired as equivalent.
+const CS_NS: readonly (readonly ["withdraw" | "approve", "withdraw" | "approve" | "deny" | "attempt" | "cancel", FixtureOptions])[] = [
+  ["approve", "withdraw", F1],
+  ["withdraw", "approve", F1],
+  ["approve", "deny", F1],
+  ["withdraw", "withdraw", {}],
+  ["withdraw", "attempt", {}],
+  ["withdraw", "cancel", {}],
+  ["approve", "attempt", {}],
+  ["approve", "cancel", {}],
+];
+for (const [outer, inner, options] of CS_NS) {
   RUNS[`CS-NS-${outer}-${inner}`] = () => {
-    const fx = fixture(F1);
-    const nested: string[] = [];
+    const { fx, state } = trackedFixture(options);
+    const count = counter();
+    const nestedControl = (): void => {
+      if (inner === "attempt") fx.env.effects.attemptEffect(keyOf(fx));
+      else if (inner === "cancel") cancel(fx);
+      else if (inner === "withdraw") withdraw(fx);
+      else decide(fx, approver, inner);
+    };
     const actor = {
       ...approver,
       get namespace() {
-        nested.push(inner === "withdraw" ? withdraw(fx) : decide(fx, approver, inner));
+        count.reads++;
+        nestedControl();
         return approver.namespace;
       },
     };
-    const result = outer === "withdraw" ? withdraw(fx, actor) : decide(fx, actor, "approve");
-    assert.equal(nested.length, 1);
-    const attempt = attemptText(fx);
-    checkRetainedControls(fx);
+    const before = countersOf(fx.env, state, fx.executionId);
+    const result = outer === "withdraw" ? fx.env.facade.withdrawEffect(actor, keyOf(fx)) : fx.env.facade.decideConsent(actor, { ...keyOf(fx), contract: kit(fx), decision: "approve" });
+    assert.ok(!result.ok, "the copy refuses the accessor");
+    const ans = refusalText(result.error);
+    const changed = stateText(before, countersOf(fx.env, state, fx.executionId));
     const view = effectsOf(fx.env, fx.executionId);
-    assert.deepEqual(view.attempts, []);
-    assert.deepEqual(view.refusals, []);
-    return `${nested[0]}|${result}; cons=${positions(view.consents.map(c => c.position))}; wd=${positions(view.withdrawals.map(w => w.position))}; attempt=${attempt}; next=${next(fx)}; inv=${fx.env.spies.invoked.length}`;
+    assert.deepEqual([view.consents, view.withdrawals, view.attempts, view.refusals], [[], [], [], []], "nothing is recorded");
+    return `ans=${ans}; reads=${count.reads}; state=${changed}; attempt=${attemptText(fx)}; next=${next(fx)}`;
   };
-}
-
-// Review B-02, controls.mjs. F0 lets a nested attempt admit without prior consent.
-// Capture the state inside the getter so a terminal Execution needs no later input probe.
-function namespaceOrder(outer: "withdraw" | "approve", inner: "withdraw" | "attempt" | "cancel"): string {
-  const { fx, reader } = trackedFixture({});
-  const { facade, spies } = fx.env;
-  const key = keyOf(fx);
-  const before = reader.version;
-  const nest = () => {
-    const admission = inner === "attempt" ? fx.env.effects.attemptEffect(key) : null;
-    const answer = admission ? answerText(fx, admission) : inner === "withdraw" ? withdraw(fx) : cancel(fx);
-    return { admission, answer, version: reader.version, next: reader.nextAcceptancePosition, snapshot: snapshotText(fx) };
-  };
-  const reads: ReturnType<typeof nest>[] = [];
-  const actor = {
-    ...approver,
-    get namespace() {
-      reads.push(nest());
-      return "outer";
-    },
-  };
-  const withdrawal = outer === "withdraw" ? facade.withdrawEffect(actor, key) : null;
-  const result = withdrawal ? withdrawText(fx, withdrawal) : decide(fx, actor, "approve");
-  assert.equal(reads.length, 1);
-  const nested = reads[0]!;
-  assert.equal(snapshotText(fx), nested.snapshot);
-  checkRetainedControls(fx);
-  const view = effectsOf(fx.env, fx.executionId);
-  assert.deepEqual(view.consents, []);
-  assert.deepEqual(view.refusals, []);
-  assert.equal(view.withdrawals.length, Number(inner === "withdraw"));
-  assert.equal(view.attempts.length, Number(inner === "attempt"));
-  if (inner === "attempt") {
-    const original = nested.admission;
-    assert.ok(original?.attempted);
-    const row = view.attempts[0]!;
-    assert.equal(row.effectId, key.effectId);
-    assert.equal(row.attemptId, original.attemptId);
-    assert.equal(row.receipt, original.receipt);
-    assert.equal(row.handoff, "handed_off");
-    if (withdrawal) {
-      const late = accepted(withdrawal);
-      assert.ok(!late.withdrawn && late.reason === "may_have_acted");
-      assert.equal(late.attemptId, original.attemptId);
-      assert.equal(late.receipt, original.receipt);
-    }
-  } else if (inner === "cancel") {
-    assert.equal(reader.state, "CANCELLED");
-    assert.equal(reader.cancellation?.position, 4);
-  }
-  return [
-    `${nested.answer}|${result}`,
-    `versions=${nested.version - before}/${reader.version - nested.version}`,
-    `next=${nested.next}/${reader.nextAcceptancePosition}`,
-    `calls=${spies.checked.length}/${spies.invoked.length}`,
-  ].join("; ");
-}
-
-RUNS["CS-NS-withdraw-withdraw"] = () => namespaceOrder("withdraw", "withdraw");
-for (const outer of ["withdraw", "approve"] as const) {
-  for (const inner of ["attempt", "cancel"] as const) {
-    RUNS[`CS-NS-${outer}-${inner}`] = () => namespaceOrder(outer, inner);
-  }
 }
 
 for (const end of ["cancel", "fail"]) {

@@ -20,7 +20,12 @@ export interface FamilyCase {
   readonly run: () => void;
 }
 
-export function familyCases(runs: Readonly<Record<string, () => string>>, prefixes: readonly string[]): readonly FamilyCase[] {
+/** `rows` defaults to `admission-cases.json`; HOST-INPUT-01's runner passes `host-input-cases.json`'s. */
+export function familyCases(
+  runs: Readonly<Record<string, () => string>>,
+  prefixes: readonly string[],
+  rows: Readonly<Record<string, { readonly observation: string }>> = MANIFEST.rows,
+): readonly FamilyCase[] {
   const mine = (id: string): boolean => prefixes.some((prefix) => id.startsWith(prefix));
   const ran: [string, string][] = [];
   const cases: FamilyCase[] = [];
@@ -30,14 +35,14 @@ export function familyCases(runs: Readonly<Record<string, () => string>>, prefix
       run: () => {
         const observation = (runs[id] as () => string)();
         ran.push([id, observation]);
-        assert.equal(observation, MANIFEST.rows[id]?.observation, `${id}: the committed observation`);
+        assert.equal(observation, rows[id]?.observation, `${id}: the committed observation`);
       },
     });
   }
   cases.push({
     name: `the executed set is exactly the manifest's ${prefixes.join(" ")} rows, each once, as committed`,
     run: () => {
-      const expected = Object.entries(MANIFEST.rows)
+      const expected = Object.entries(rows)
         .filter(([id]) => mine(id))
         .map(([id, row]): [string, string] => [id, row.observation])
         .sort(byId);

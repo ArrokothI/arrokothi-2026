@@ -122,7 +122,9 @@ wrapper. [Values](concepts/values.md#canonical-bytes-core) owns admission, reade
 trusted-initialization scope. Creation, ingress, Outcome and recovery tests preserve whole decisions;
 corpus/golden comparisons preserve exact bytes. Shadow/pin witnesses and dependency/type guards
 separate core guarantees from wrapper limits. The wrapper keeps its meter and R1–R4. Envelope
-own-getter/Proxy behavior remains L-09 in both layers; no hold is released by this mapping.
+own-getter/Proxy behavior remains L-09 in both layers for the Runtime's Outcome envelope and the wrapper's
+envelopes; a host entry's request is copied at entry as plain data (HOST-INPUT-01). No hold is released
+by this mapping.
 [Scope and release](../docs/development/007-work-packets.md#binding-01--canonical-bytes-core-transport-adapter-and-sdk-wrapper).
 
 ## K1.3

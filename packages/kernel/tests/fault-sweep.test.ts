@@ -12,8 +12,8 @@
  * all 17 `requestTakeover` scenarios, including review 11's seed (an exception immediately before the
  * takeover's new Activation is built; clean code leaves the view unchanged and the next input at
  * position 3) and review 12's five safety-callback exits, and the 8 refusals of the other two methods
- * that stop before value capture. The complete sweep of all 66 scenarios is
- * `npm run test:kernel-sweeps`.
+ * that stop before value capture. The complete sweep of all 104 scenarios, with HOST-INPUT-01's four entry-copy
+ * refusals (design 01 §8.8; the subset excludes them, so this test stays as reviewed), is `npm run test:kernel-sweeps`.
  */
 
 import { test } from "node:test";
@@ -34,7 +34,7 @@ interface Report {
 }
 
 const SUBSET = [
-  "report:",
+  "!refused by the entry copy", "report:",
   "takeover:",
   "recover: refused without control power",
   "recover: refused malformed request",

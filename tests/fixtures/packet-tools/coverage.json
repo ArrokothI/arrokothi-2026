@@ -12,7 +12,9 @@
     "k13-semantic",
     "historical-family-adoption",
     "k14-candidate-ablation",
-    "k14-candidate-identity"
+    "k14-candidate-identity",
+    "host-input-wrong-channel",
+    "host-input-claim-controls"
   ],
   "families": [
     {
@@ -3234,6 +3236,54 @@
             "site": "m7",
             "environment": "ordinary",
             "stage": "k14-candidate-identity"
+          }
+        }
+      ]
+    },
+    {
+      "id": "host-input-wrong-channel",
+      "domains": {
+        "site": [
+          "all-entries"
+        ],
+        "environment": [
+          "ordinary"
+        ],
+        "stage": [
+          "host-input-wrong-channel"
+        ]
+      },
+      "cases": [
+        {
+          "case": "host-input.wrong-channel",
+          "values": {
+            "site": "all-entries",
+            "environment": "ordinary",
+            "stage": "host-input-wrong-channel"
+          }
+        }
+      ]
+    },
+    {
+      "id": "host-input-claim-controls",
+      "domains": {
+        "site": [
+          "all-entries"
+        ],
+        "environment": [
+          "ordinary"
+        ],
+        "stage": [
+          "host-input-claim-controls"
+        ]
+      },
+      "cases": [
+        {
+          "case": "host-input.claim-controls",
+          "values": {
+            "site": "all-entries",
+            "environment": "ordinary",
+            "stage": "host-input-claim-controls"
           }
         }
       ]

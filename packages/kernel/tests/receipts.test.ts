@@ -11,7 +11,9 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
+import { readFileSync } from "node:fs";
 import { ExecutionCoordinator } from "./binding-facade.ts";
+import { MISSING_SCOPE_SENTINEL, mayReachScope } from "../src/identity.ts";
 import { packIdentity } from "../src/identity.ts";
 import { accepted, caller, createRequest, recordingDriver, refused, jsonBytes } from "./harness.ts";
 
@@ -173,6 +175,15 @@ describe("K1.1-C6 reads are authenticated and scoped first", () => {
   });
 
   describe("K11-R1-ID-01 hidden and missing lookups do equal work", () => {
+    /*
+     * HOST-INPUT-01 (design 01 §4): a caller whose `scopes` is a Proxy is now refused at entry, identically for
+     * hidden and missing targets and with no read, so the coordinator-level read count is no longer
+     * observable. The property becomes structural: every visibility check runs `reachesScope` on the frozen
+     * copy (`#visible` against the record's scope or MISSING_SCOPE_SENTINEL, the listing once per record),
+     * and `reachesScope` is `scanScopes`, the scan the public `mayReachScope` runs. Each case below keeps its
+     * coordinator answers with plain callers, adds the Proxy caller's refusal row, and counts the scan's work
+     * through `mayReachScope` with a counting list.
+     */
     const countingCaller = (namespace: string, scopes: string[]): { caller: { namespace: string; scopes: readonly string[] }; reads: () => number } => {
       let reads = 0;
       const proxied = new Proxy(scopes.slice(), {
@@ -183,19 +194,38 @@ describe("K1.1-C6 reads are authenticated and scoped first", () => {
       });
       return { caller: { namespace, scopes: proxied as unknown as readonly string[] }, reads: () => reads };
     };
+    /** The reads of one full scan of `scopes` against `scope`, through the public scan. */
+    const scanReads = (scopes: string[], scope: string): number => {
+      const counted = countingCaller("scan", scopes);
+      mayReachScope(counted.caller, scope);
+      return counted.reads();
+    };
+    const PROXY_SCOPES = { classification: "malformed_value", reason: "host input caller.scopes is a Proxy; the Kernel accepts plain data only", position: 0, executionId: null };
+
+    test("HOST-INPUT-01: every visibility check is the full scan on the frozen copy", () => {
+      const source = (file: string): string => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+      assert.ok(
+        source("coordinator.ts").includes("    const targetScope = record !== null ? record.scope : MISSING_SCOPE_SENTINEL;\n    if (!reachesScope(caller, targetScope)) return null;"),
+        "#visible scans once, against the record's scope or the sentinel",
+      );
+      assert.ok(source("state.ts").includes("        if (reachesScope(caller, record.scope)) appendOwn(visible, record.executionId);"), "the listing scans once per record");
+      assert.ok(source("host-input.ts").includes("export const reachesScope = (caller: CopiedCaller, scope: string): boolean => scanScopes(caller.scopes, scope);"));
+      assert.ok(source("identity.ts").includes("export const mayReachScope = (caller: AuthenticatedCaller, scope: string): boolean => scanScopes(caller.scopes, scope);"));
+    });
 
     test("inspect performs the same scope work for hidden and missing", () => {
       const kernel = coordinator();
       const created = accepted(kernel.createExecution(author, createRequest()));
 
       const hiddenCounter = countingCaller("app-c", ["tenant-c"]);
-      const hidden = refused(kernel.inspect(hiddenCounter.caller, created.executionId));
-      const hiddenReads = hiddenCounter.reads();
-
       const missingCounter = countingCaller("app-c", ["tenant-c"]);
-      const missing = refused(kernel.inspect(missingCounter.caller, "execution-404"));
-      const missingReads = missingCounter.reads();
+      assert.deepEqual(refused(kernel.inspect(hiddenCounter.caller, created.executionId)), PROXY_SCOPES);
+      assert.deepEqual(refused(kernel.inspect(missingCounter.caller, "execution-404")), PROXY_SCOPES);
+      assert.equal(hiddenCounter.reads() + missingCounter.reads(), 0, "the Proxy caller is refused before any read");
 
+      const outsider = caller("app-c", "tenant-c");
+      const hidden = refused(kernel.inspect(outsider, created.executionId));
+      const missing = refused(kernel.inspect(outsider, "execution-404"));
       assert.equal(hidden.classification, "unknown_destination");
       // K11-R12-ID-01: unmasked on purpose. A refusal that names no Execution carries position
       // 0 and names nothing, so masking `position` before comparing would hide a global
@@ -203,23 +233,20 @@ describe("K1.1-C6 reads are authenticated and scoped first", () => {
       assert.deepEqual({ ...hidden }, { ...missing });
       assert.equal(hidden.position, 0, "a refusal that names no Execution orders against nothing");
       assert.equal(hidden.executionId, null, "and names nothing");
+      const hiddenReads = scanReads(["tenant-c"], "tenant-a");
       assert.ok(hiddenReads > 0, "the hidden path really scans scopes");
-      assert.equal(missingReads, hiddenReads, "a missing fast path that skipped the scan would read 0");
+      assert.equal(scanReads(["tenant-c"], MISSING_SCOPE_SENTINEL), hiddenReads, "the missing path scans the same list against the sentinel");
     });
 
     test("equal work holds with many legitimate scopes and in both orders", () => {
       const kernel = coordinator();
       const created = accepted(kernel.createExecution(author, createRequest()));
       const many = ["tenant-c", ...Array.from({ length: 200 }, (_, index) => `scope-${index}`)];
+      const outsider = { namespace: "app-c", scopes: many };
+      assert.deepEqual({ ...refused(kernel.inspect(outsider, created.executionId)) }, { ...refused(kernel.inspect(outsider, "execution-404")) });
 
-      const first = countingCaller("app-c", many);
-      refused(kernel.inspect(first.caller, created.executionId));
-      const hiddenReads = first.reads();
-
-      const second = countingCaller("app-c", many);
-      refused(kernel.inspect(second.caller, "execution-404"));
-      const missingReads = second.reads();
-
+      const hiddenReads = scanReads(many, "tenant-a");
+      const missingReads = scanReads(many, MISSING_SCOPE_SENTINEL);
       assert.equal(missingReads, hiddenReads, "work depends only on caller scope count, not on existence");
       assert.ok(hiddenReads > 200, "the scan really walks the whole list without early exit");
     });
@@ -228,14 +255,12 @@ describe("K1.1-C6 reads are authenticated and scoped first", () => {
       const kernel = coordinator();
       const created = accepted(kernel.createExecution(author, createRequest()));
       const tail = Array.from({ length: 100 }, (_, index) => `other-${index}`);
-      const early = countingCaller("app-e", ["tenant-a", ...tail]);
-      const late = countingCaller("app-l", [...tail, "tenant-a"]);
+      const early = ["tenant-a", ...tail];
+      const late = [...tail, "tenant-a"];
 
-      const earlyView = accepted(kernel.inspect(early.caller, created.executionId));
-      const lateView = accepted(kernel.inspect(late.caller, created.executionId));
-      assert.equal(earlyView.executionId, created.executionId);
-      assert.equal(lateView.executionId, created.executionId);
-      assert.equal(late.reads(), early.reads(), "an early-exit includes would cost less for an early match");
+      assert.equal(accepted(kernel.inspect({ namespace: "app-e", scopes: early }, created.executionId)).executionId, created.executionId);
+      assert.equal(accepted(kernel.inspect({ namespace: "app-l", scopes: late }, created.executionId)).executionId, created.executionId);
+      assert.equal(scanReads(late, "tenant-a"), scanReads(early, "tenant-a"), "an early-exit includes would cost less for an early match");
     });
 
     test("single-ID lookup work does not depend on hidden-record population", () => {
@@ -244,52 +269,41 @@ describe("K1.1-C6 reads are authenticated and scoped first", () => {
       for (let index = 0; index < 50; index += 1) {
         accepted(kernel.createExecution(caller(`hidden-${index}`, "tenant-hidden"), createRequest({ creationKey: `h-${index}`, scope: "tenant-hidden" })));
       }
-
-      const hiddenCounter = countingCaller("app-c", ["tenant-c"]);
-      refused(kernel.inspect(hiddenCounter.caller, created.executionId));
-      const hiddenReads = hiddenCounter.reads();
-
-      const missingCounter = countingCaller("app-c", ["tenant-c"]);
-      refused(kernel.inspect(missingCounter.caller, "execution-404"));
-      const missingReads = missingCounter.reads();
-
-      assert.equal(missingReads, hiddenReads, "population changes total map size but not per-lookup scope work");
+      const outsider = caller("app-c", "tenant-c");
+      assert.deepEqual({ ...refused(kernel.inspect(outsider, created.executionId)) }, { ...refused(kernel.inspect(outsider, "execution-404")) });
+      // `#visible` looks the one record up and scans once, whatever the population (the structural test).
+      assert.equal(scanReads(["tenant-c"], MISSING_SCOPE_SENTINEL), scanReads(["tenant-c"], "tenant-a"), "population changes total map size but not per-lookup scope work");
     });
 
     test("ingress, dispatch and redelivery share the same normalized lookup", () => {
       const kernel = coordinator();
       const created = accepted(kernel.createExecution(author, createRequest()));
       accepted(kernel.dispatch(author, created.executionId, { bound: 1 }));
+      const outsider = caller("app-c", "tenant-c");
 
-      const hiddenIngress = countingCaller("app-c", ["tenant-c"]);
-      const hiddenIngressRefusal = refused(kernel.submitInput(hiddenIngress.caller, { destination: created.executionId, requestKey: "k", kind: "k", payload: null }));
-      const missingIngress = countingCaller("app-c", ["tenant-c"]);
-      const missingIngressRefusal = refused(kernel.submitInput(missingIngress.caller, { destination: "execution-404", requestKey: "k", kind: "k", payload: null }));
+      const hiddenIngressRefusal = refused(kernel.submitInput(outsider, { destination: created.executionId, requestKey: "k", kind: "k", payload: null }));
+      const missingIngressRefusal = refused(kernel.submitInput(outsider, { destination: "execution-404", requestKey: "k", kind: "k", payload: null }));
       // K11-R12-ID-01: unmasked — see the inspect case above.
       assert.deepEqual({ ...hiddenIngressRefusal }, { ...missingIngressRefusal });
       assert.equal(hiddenIngressRefusal.position, 0);
       assert.equal(hiddenIngressRefusal.executionId, null);
-      assert.equal(missingIngress.reads(), hiddenIngress.reads());
+      assert.deepEqual(refused(kernel.submitInput(countingCaller("app-c", ["tenant-c"]).caller, { destination: created.executionId, requestKey: "k", kind: "k", payload: null })), PROXY_SCOPES);
 
-      const hiddenDispatch = countingCaller("app-c", ["tenant-c"]);
-      const hiddenDispatchRefusal = refused(kernel.dispatch(hiddenDispatch.caller, created.executionId, { bound: 1 }));
-      const missingDispatch = countingCaller("app-c", ["tenant-c"]);
-      const missingDispatchRefusal = refused(kernel.dispatch(missingDispatch.caller, "execution-404", { bound: 1 }));
+      const hiddenDispatchRefusal = refused(kernel.dispatch(outsider, created.executionId, { bound: 1 }));
+      const missingDispatchRefusal = refused(kernel.dispatch(outsider, "execution-404", { bound: 1 }));
       // K11-R12-ID-01: unmasked — see the inspect case above.
       assert.deepEqual({ ...hiddenDispatchRefusal }, { ...missingDispatchRefusal });
       assert.equal(hiddenDispatchRefusal.position, 0);
       assert.equal(hiddenDispatchRefusal.executionId, null);
-      assert.equal(missingDispatch.reads(), hiddenDispatch.reads());
+      assert.deepEqual(refused(kernel.dispatch(countingCaller("app-c", ["tenant-c"]).caller, created.executionId, { bound: 1 })), PROXY_SCOPES);
 
-      const hiddenRedeliver = countingCaller("app-c", ["tenant-c"]);
-      const hiddenRedeliverRefusal = refused(kernel.redeliver(hiddenRedeliver.caller, created.executionId));
-      const missingRedeliver = countingCaller("app-c", ["tenant-c"]);
-      const missingRedeliverRefusal = refused(kernel.redeliver(missingRedeliver.caller, "execution-404"));
+      const hiddenRedeliverRefusal = refused(kernel.redeliver(outsider, created.executionId));
+      const missingRedeliverRefusal = refused(kernel.redeliver(outsider, "execution-404"));
       // K11-R12-ID-01: unmasked — see the inspect case above.
       assert.deepEqual({ ...hiddenRedeliverRefusal }, { ...missingRedeliverRefusal });
       assert.equal(hiddenRedeliverRefusal.position, 0);
       assert.equal(hiddenRedeliverRefusal.executionId, null);
-      assert.equal(missingRedeliver.reads(), hiddenRedeliver.reads());
+      assert.deepEqual(refused(kernel.redeliver(countingCaller("app-c", ["tenant-c"]).caller, created.executionId)), PROXY_SCOPES);
     });
 
     test("visibleExecutions does uniform per-record work and reveals only visible IDs", () => {
@@ -297,15 +311,13 @@ describe("K1.1-C6 reads are authenticated and scoped first", () => {
       const inA = accepted(kernel.createExecution(caller("app-a", "tenant-a"), createRequest({ scope: "tenant-a" })));
       accepted(kernel.createExecution(caller("app-b", "tenant-b"), createRequest({ scope: "tenant-b" })));
 
+      assert.deepEqual(kernel.visibleExecutions(caller("app-a", "tenant-a")), [inA.executionId], "hidden IDs never appear in shape");
+      // One full scan per record (the structural test): the visible and the hidden record cost the same.
+      assert.equal(scanReads(["tenant-a"], "tenant-b"), scanReads(["tenant-a"], "tenant-a"));
       const counter = countingCaller("app-a", ["tenant-a"]);
-      const listed = kernel.visibleExecutions(counter.caller);
-      assert.deepEqual(listed, [inA.executionId], "hidden IDs never appear in shape");
-      // Two records, one scope each: two full scans. A per-record early exit or a skipped
-      // hidden record would read fewer.
-      assert.ok(counter.reads() > 0, "listing really scans scopes");
-
-      const emptyCounter = countingCaller("app-z", ["tenant-z"]);
-      assert.deepEqual(kernel.visibleExecutions(emptyCounter.caller), [], "empty for an outsider regardless of hidden population");
+      assert.throws(() => kernel.visibleExecutions(counter.caller), { name: "TypeError", message: PROXY_SCOPES.reason });
+      assert.equal(counter.reads(), 0);
+      assert.deepEqual(kernel.visibleExecutions(caller("app-z", "tenant-z")), [], "empty for an outsider regardless of hidden population");
     });
   });
 });

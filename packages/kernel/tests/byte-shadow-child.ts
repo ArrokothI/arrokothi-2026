@@ -41,7 +41,9 @@ const request = (payload: Uint8Array) => ({ creationKey: 'identity-key', scope: 
 // Explicit trusted authorities, taken from the public AuthenticatedCaller shape.
 const caller = { namespace: 'binding', scopes: ['tenant-a'], controlScopes: ['tenant-a'] };
 const firstRequest = request(one);
-if (timing === 'between') define(firstRequest, 'authorityContext', { get() { install(); return one; }, enumerable: true });
+// HOST-INPUT-01: the copy refuses a request getter, so `between` installs the shadow after the first call
+// returns, before every later call. A mid-call install from a request getter is now a refusal row.
+
 let result: unknown;
 try {
   if (timing === 'before') install();
@@ -51,6 +53,7 @@ try {
   const invalidIdentity = acceptIdentityText('\ud800', 'key', identityIssues);
   const transported = canonicalizeJsonText(transportText);
   const first = kernel.createExecution(caller as never, firstRequest);
+  if (timing === 'between') install();
   if (!first.ok) result = { first, standalone, identity, invalidIdentity, identityIssues };
   else {
     const executionId = first.value.executionId;

@@ -173,9 +173,12 @@ plain prototype, usually as `{}`, under the cooperative contract (design check Q
 WeakRef, FinalizationRegistry, the Temporal types, Intl objects, DisposableStack,
 AsyncDisposableStack, Array, String and RegExp-string iterators, iterator helpers, WebAssembly
 objects, private-field platform classes, and Node's `KeyObject` and `CryptoKey`. This narrows the
-claim to detectable kinds. Request envelopes stay under the envelope rule, so an
-envelope accessor or Proxy can still run caller code in the Kernel between root captures.
-L-09 explicitly retains this behavior for core and wrapper; each core byte root is copied and validated as observed. Protection against hostile in-process code requires isolation or
+claim to detectable kinds. [Host inputs](#host-inputs-host-input-01)
+describes the separate entry copy, including actor lists, policy snapshots and the treatment of
+Proxies by position. The Runtime's Outcome envelope and the SDK wrapper stay under
+the envelope rule, so an Outcome envelope accessor or Proxy can still run Runtime code in the Kernel between
+root captures. L-09 records the three parts. Each core byte root is copied once (a host request's by the
+entry copy) and validated where it was. Protection against hostile in-process code requires isolation or
 transport containment, not V-D1, and this binding provides neither CPU preemption nor physical
 containment. Decision-03/04 item 5's prohibition on Proxy refusal and decision-04 item 1's live-Proxy
 exclusion are superseded for capture by [DESIGN-AUDIT-01 decision-01](work/DESIGN-AUDIT-01/decision-01.md)
@@ -299,8 +302,8 @@ The K1.2-added redelivery recovery-held refusal also bounds its Activation fragm
 Explicit delivery/protocol diagnostic payloads keep their separate first-1,024-UTF-16-unit rule;
 hold/history and redelivery explanations add fixed text.
 
-The order is `execution-cycle.md`'s: the caller is scoped to the named Execution before anything else
-is read; an already accepted Outcome under the same Activation ID is looked up next, and an exact
+The order is `execution-cycle.md`'s, after the entry copy of the caller, which reads no Kernel state
+(HOST-INPUT-01): the caller is scoped to the named Execution before anything else is read; an already accepted Outcome under the same Activation ID is looked up next, and an exact
 duplicate (equal captured content) returns the original receipt and decision while anything else is
 refused as `duplicate_conflict` (only a well-formed Activation ID is looked up; a missing, malformed
 or unobservable one addresses no accepted Outcome); then terminal state, then the exchange's current Activation ID, writer
@@ -340,7 +343,10 @@ unresolved exchange, current epoch, and hold state after it returns and before c
 further reentrant code in between; a nested takeover, resolving Outcome, terminal end, or newly
 established code hold makes the outer request refuse (`stale_exchange`, `no_unresolved_exchange`,
 `terminal_destination`, or `recovery_held`) with no orphan receipt, extra delivery, or overwritten
-evidence. At most one takeover commits per request.
+evidence. At most one takeover commits per request. The [entry copy](#host-inputs-host-input-01)
+supplies the caller and request. `TK-HOLD-NS` changes the host namespace in the Driver callback
+and both hold records still name A. `TK-REQ-MUT` changes the host Activation ID and writer epoch
+in that callback and compares the result with the unmodified run.
 Kernel fencing rejects later writes from the superseded attempt but does not itself stop or exclude
 superseded native work; the Driver's exclusion or refusal is what establishes that precondition
 (`identity.md#writer-epoch`, `recovery.md`, `driver.md`, `kernel.md`).
@@ -428,18 +434,26 @@ These are this in-process binding's choices where the architecture leaves the re
   the owner's Outcome and takeover arms, and the sweep locates them there. `control-commits.test.ts` is a
   static regression guard for accidental forms in the planners and the owner's arms, with known gaps (a
   default parameter that supplies a Kernel object, a local named `undefined`); it is not a proof.
-- **Ambient reads** ([correction DEC-8](work/K1.2-correction-01/contract.md)): the zone reads no
-  member its object may not own. Kernel records own every declared field; caller envelopes are read
-  own-only; an optional member of a trusted host object (`controlScopes`, `mailboxCapacity`,
-  `emissionsPerOutcome`, `isSafeToReplace`) is resolved on the host object or its own prototype
-  chain and never answered by `Object.prototype` or `Function.prototype`. Evidence (contract revision
-  9): a poisoned-prototype sweep installs every member name the zone uses as an accessor on
-  `Object.prototype`, `Function.prototype`, `Array.prototype` and `String.prototype` during every
-  boundary call of the maintained Kernel suite and of a catalog that calls every public boundary with
-  accepted, idempotent and refused exits, and requires
-  that no zone frame reaches one and that every result equals an unpoisoned run. Its scope is the
-  paths those scenarios reach (every zone line but two defensive ones) and reads that run an
-  accessor; `in` and other built-in prototypes are outside it. `ambient-reads.test.ts` is a static
+- **Ambient reads** ([correction DEC-8](work/K1.2-correction-01/contract.md), narrowed by HOST-INPUT-01):
+  the zone reads no member its object may not own. Kernel records own every declared field. Callers and
+  host-entry requests are not read after entry at all: each public entry copies them first, as plain
+  data, and refuses an inherited declared member instead of resolving it, so the ambient-prototype stop
+  is part of the copy ([Host inputs](#host-inputs-host-input-01)). An optional member of a trusted host
+  object that is neither a caller nor a request (`mailboxCapacity`, `emissionsPerOutcome`, the Driver's
+  `isSafeToReplace`) is still resolved on the host object or its own prototype chain and never answered
+  by `Object.prototype` or `Function.prototype`. The poisoned-prototype sweep compares traced
+  calls against the unpoisoned run and checks for accessor calls from zone frames. It covers
+  the paths reached inside its windows on Object, Function, Array and String prototypes.
+  The separate catalog handles descriptor fields. The sweep cannot detect a presence check using `in` alone.
+  [The preload](../../packages/kernel/tests/sweep/preload.ts) wraps coordinator methods and,
+  for selected direct imports, construction and exported functions. The ingress trace includes
+  `new ExecutionCoordinator`, `index.isTerminal` and `envelope.acceptIdentityText`.
+  The host-input cases and schema traces show coordinator methods only. The reads test loads
+  a separate marked graph and opens no windows. Direct copier calls and Effect facade methods
+  open no windows of their own. They can still run inside a surrounding window. In
+  [review 02's sample](work/HOST-INPUT-01/review-02/poison.mjs), 54 takeover copies ran inside
+  and 54 outside. All 98 rule copies and both rule TDZ copies ran outside.
+  `ambient-reads.test.ts` is a static
   regression guard for accidental forms (an allowlisted syntax and a reasoned inventory of accesses),
   with known gaps (a member introduced through a partially declared or nested type assertion or
   predicate); it is not a proof.
@@ -465,8 +479,9 @@ These are this in-process binding's choices where the architecture leaves the re
   A fresh Outcome requires visibility plus the separate current-attempt grant; `controlScopes`
   is not required and cannot substitute for that grant. A visible grant holder without general
   control authority can submit an accepted Outcome that resolves the exchange and ends its holds.
-  Replay/conflict retain the ordering described above. A `controlScopes` only a built-in prototype
-  would supply is absent (correction DEC-8).
+  Replay/conflict retain the ordering described above. `controlScopes` is copied at entry; one carried
+  only by inheritance, even from the host's own prototype, is refused as `malformed_value`
+  (HOST-INPUT-01, which narrows correction DEC-8 here).
 - **Driver safe replacement** (`identity.md#writer-epoch`, `recovery.md`, `driver.md`): takeover
   advances only on `isSafeToReplace() === true` (`unsafe_replacement` otherwise); Kernel fencing does
   not stop native work. The method comes from the Driver or its own prototype chain, never from a
@@ -560,8 +575,8 @@ Each choice below is this binding's, not architecture ([rewrite-index §4](../..
   `timerFires` record. A generation that expired at registration is never listed: its key is formed from
   the accepted decision's `wait.generation`. The entries take no caller (L-25).
 - **Cancellation.** `cancelExecution(caller, executionId)`: an invisible Execution answers
-  `unknown_destination`; the separate cancel power `AuthenticatedCaller.cancelScopes` must hold the
-  Execution's scope, else a scoped `unauthorized_control` (neither `controlScopes` nor a submission grant
+  `unknown_destination`; the separate cancel power `AuthenticatedCaller.cancelScopes`, copied at entry with
+  the caller, must hold the Execution's scope, else a scoped `unauthorized_control` (neither `controlScopes` nor a submission grant
   cancels); `COMPLETED`/`FAILED`/`CANCELLED` answer `{ changed: false, state, cancellation, result }`.
   Otherwise one cancellation plan: every queued Event, the reserved batch and any timeout included, takes
   the B-5 terminal disposition (`Execution ended as CANCELLED before this Event was acknowledged`); the open
@@ -808,7 +823,12 @@ type, its validation and the decision; it imports only Kernel modules, and no po
 - the admission: the attempt row of `action_attempt`, with an `effect_admission` receipt.
 
 **`attemptEffect(owner, key)`, in order.**
-1. The key is observed once, own fields only (foreign point K).
+1. A key whose copy refuses answers `unknown_effect` before the owner check. In
+   `C07-stale-proxy-key` the key itself is a Proxy. Its traps stay silent and the observed
+   state is unchanged. A successful copy reaches step 2, even when an individual field holds
+   a Proxy copied as a scalar marker. The [examples probe](work/HOST-INPUT-01/review-03/probe.mjs)
+   shows that case with a superseded owner. It answers `stale_dispatcher`, as does the plain
+   key in `C07-stale-plain-key`.
 2. `stale_dispatcher` unless `owner` is the current dispatch owner.
 3. `unknown_effect`, `execution_ended`, `not_committed`, `already_attempted` (with the original attempt
    ID and the same receipt object), `refused` (from the validation record), `withdrawn`, then
@@ -826,8 +846,15 @@ refused when added (`unknown_policy_contract`), so allows of two contracts never
 `{ ruleId, contract, scope, kind, operation, accounts?, revisions?, consent? }`. `kind` is `allow`,
 `deny` or `attenuate`. On an allow or a deny, `accounts` narrows what the rule matches; on an
 attenuation it lists the accounts a request must name. `revisions` and `consent: "required"` belong to
-attenuations only, and an attenuation needs at least one constraint. Rules are read from own data
-members of a non-Proxy object and kept as frozen copies, with lists of distinct identity text stored
+attenuations only, and an attenuation needs at least one constraint. The facade snapshots a rule once
+(HOST-INPUT-01, design 01 §8.11), and `readPolicyRule` validates the snapshot, never the host object.
+Rules are read from own data members of a non-Proxy object; a declared member carried only by
+inheritance is `unsupported_form` at the member. A Proxy prototype is `unsupported_form` at `""` only when
+the lookup of a declared member the rule does not own, optional ones included, reaches it: a rule that
+owns all eight members is read whatever its prototype, and the same rule without `consent` is refused. At the
+K2.2b base a rule inheriting only `accounts` read as unconstrained and installed an allow for any account;
+the snapshot refuses it (`PG-SHAPE.accounts-inherited`). A throw while the snapshot is taken still answers
+`unsupported_form` at `""`. Rules are kept as frozen copies, with lists of distinct identity text stored
 sorted. The refusal codes are `unsupported_form`, `accessor_member`, `unknown_member`, `missing_member`,
 `invalid_text`, `invalid_kind`, `invalid_list`, `invalid_consent`, `misplaced_constraint`,
 `no_constraint` and `unknown_policy_contract`, each with the member's path. An identical re-add answers
@@ -840,7 +867,9 @@ answer is a function of the rule set, never of insertion order, and the cited ID
 code units. `inspectPolicy(scope)` returns the version and the rules sorted by ID.
 
 **Consent.** `decideConsent(approver, { executionId, effectId, contract, decision })`. The internal
-`Approver` adds `approveScopes`, read through `hostMember`, to `AuthenticatedCaller`. Answers, in order:
+`Approver` adds `approveScopes` to `AuthenticatedCaller`; the approver and the request are copied at entry
+(HOST-INPUT-01). Answers, in order:
+- the entry copy's `malformed_value` refusal, recording nothing ([Host inputs](#host-inputs-host-input-01));
 - the unknown-destination refusal, identical to a missing Execution's;
 - `unknown_effect`, `not_authorized` (visibility without the approve power), `malformed_request`;
 - a repeat for the (Effect ID, contract) pair returns the original record, the same object, whatever its
@@ -855,7 +884,8 @@ names. Trusted approval ingress validates the exact request first: an attempt wh
 approval, the next attempt calls the port again.
 
 **Withdrawal.** `withdrawEffect(caller, { executionId, effectId })` needs visibility and the cancel power
-(`cancelScopes`). Answers, in order: the unknown-destination refusal; `unknown_effect`;
+(`cancelScopes`). Answers, in order: the entry copy's `malformed_value` refusal; the unknown-destination
+refusal; `unknown_effect`;
 `not_authorized`. A repeat returns the original withdrawal. If admission won, the answer is
 `may_have_acted` with the original attempt ID and receipt even after termination. This writes nothing
 ([owner choice B-02](work/K2.2/owner-choice-b-02.md), decision 2). With neither record, check
@@ -863,8 +893,9 @@ approval, the next attempt calls the port again.
 the Effect from pending work. A live attempt under current ownership then answers `withdrawn`.
 Ordinary input, such as a correction message, withdraws nothing.
 
-Both controls finish reading the caller's powers and namespace before binding the Execution version
-and checking repeats and eligibility. A nested decision during attribution therefore counts first.
+Consent and withdrawal use the [entry copies](#host-inputs-host-input-01) of the actor and
+request or key. `ATTR-LATE` changes the actors after the calls and checks the original
+attribution on repeat and inspection. The static late-read controls are MF-1b and MF-1e.
 
 **Dispatch ownership.** This binding's answer to the
 [`OPEN(implementation)` marker](../../mental-model/concepts/actions.md#admission-and-physical-action-attempt):
@@ -915,7 +946,13 @@ which count separately. Use the largest sizes reached during the call.
 - D active contract-check guard frames across the coordinator, including other Executions.
 - R rules in the scope with at most a accounts and v revisions per rule, including the proposed
   list sizes when adding. K counts own keys enumerated on a supplied rule, even if malformed.
-- S counts caller visibility and power entries scanned plus host prototype steps.
+- S counts the entry copy of the caller or approver and the caller visibility and power entries scanned.
+  A copy's cost is its descriptor queries: one per declared member of each holder it reaches, plus one
+  per prototype walked for a member that is not owned; one `length` and one query per element of each
+  list; for a rule, one per own key (HOST-INPUT-01).
+- P counts the same copy cost for every other copied argument: a key, a request or a rule. A key,
+  request or rule can carry a prototype chain of any depth at fixed other sizes, so an entry that copies
+  one has a P term. `host-input-reads.test.ts` pins these counts at depths 0, 1 and 32.
 - L is at least one and covers the longest text examined or built in UTF-16 code units, including
   supplied keys, diagnostics before rejection, rules, contract text, packed guard keys and derived IDs.
   A trusted namespace has no semantic length cap. Engine allocation limits still apply.
@@ -929,11 +966,11 @@ the cited IDs. Reading a port answer includes validating up to eight issues, eac
 
 | Entry | Kernel work |
 |---|---|
-| `attemptEffect` | O(H + (1 + N + A + F + W + C + D + R·(1 + a + v) + R²)·L) |
-| `decideConsent`, `withdrawEffect` | O(H + (1 + S + N + A + F + W + C)·L) |
+| `attemptEffect` | O(P + H + (1 + N + A + F + W + C + D + R·(1 + a + v) + R²)·L) |
+| `decideConsent`, `withdrawEffect` | O(P + H + (1 + S + N + A + F + W + C)·L) |
 | `pendingEffects` | O(1) plus O(H + (1 + N·(1 + A + F + W))·L) per Execution, including listing and lookup |
 | `inspectEffects` | O(H + (1 + S + N + B + A + F + W + C)·L) |
-| `addPolicyRule` | O((1 + K + a² + v² + R·(1 + a + v))·L) |
+| `addPolicyRule` | O(P + (1 + K + a² + v² + R·(1 + a + v))·L) |
 | `removePolicyRule`, `inspectPolicy` | O((1 + R)·L) and O((1 + R²)·L) respectively |
 | `claimDispatch` | O(1) |
 
@@ -945,9 +982,136 @@ history nor coordinator nesting. There is no index for intents, fuel limit or ti
 `addPolicyRule`, `removePolicyRule` and `inspectPolicy`. Caller entries: `inspectEffects`, `decideConsent`
 and `withdrawEffect`.
 
-**Tests.** The committed case manifest `packages/kernel/tests/admission-cases.json` (220 rows) runs
+**Tests.** The committed case manifest `packages/kernel/tests/admission-cases.json` (248 rows: this text
+said 220 where the file at the K2.2b release had 240, and HOST-INPUT-01 adds eight `PG-SHAPE` rows) runs
 through five runners, `admission-{matrix,policy,consent,record,ablation}.test.ts`, each closed by an
 executed-set guard. The fault sweep adds eleven K2.2b scenarios, judged by their complete decisions.
+
+## Host inputs (HOST-INPUT-01)
+
+**The copy.** Of 13 coordinator methods and 9 Effect facade entries, 19 take host inputs.
+Their first statement calls the copier in `packages/kernel/src/host-input.ts` once with those
+arguments. The 17 with a refusal branch return a failed copy in their own channel immediately.
+The other two copy only scalars. Private consumers take frozen, branded copies.
+
+- The reader visits arguments left to right and declared members depth first. An own descriptor
+  ends the lookup. For a missing member the walk stops before the captured Object, Function,
+  Array and String prototype roots. The policy snapshot first checks form and own keys in
+  own-key order. See [admission](#admission-k22b) for rule errors.
+- Caller and approver snapshots require a string namespace and non-Proxy arrays of own string
+  elements for supplied lists (`scopes` is required). Dense arrays need no prototype lookup.
+  Request fields retain their own content checks.
+- For request scalar fields, `scalarMember` passes the value to `scalar` in `host-marker.ts`, which
+  returns primitives directly and constructs frozen markers for objects and functions.
+  This describes the code path. The hold in `C07-diagnostic-proxy` alone cannot distinguish
+  a marker from `undefined`.
+- `bytesOf` wraps the copy result for authority context, payloads and recovery lists.
+  `C02-bytes-owned` overwrites the original payload and parses the original content from
+  the copy. `C02-payload-proxy` and `C02-authority-proxy` check `unsupported_form` at their
+  respective content decisions. The generated byte twins do not compare specific issues.
+
+**Refused shapes.** For ordinary objects and detectable Proxies ([L-60](017-known-limitations.md)),
+the reader refuses a Proxy holder, an accessor on a declared member,
+a declared member found only by inheritance or a Proxy prototype reached during lookup.
+An actor also fails for a non-string namespace, a malformed list (including a Proxy or
+a hole) or a non-string element. The first violation is tested at the shared reader by
+`C07-first-member` and `C07-first-argument`, and at the rule snapshot by
+`R01-rule-accessor-before-unknown` and `R01-rule-unknown-before-accessor`.
+
+A policy list has a separate content check. For example, a Proxy supplied as the value of
+`accounts` yields a successful snapshot with `{ present: true, value: null }` in
+[the examples probe](work/HOST-INPUT-01/review-03/probe.mjs). The facade returns
+`invalid_list` at `accounts`. An accessor on the rule's `accounts` member itself instead
+fails during the snapshot.
+
+**Channels.** A failed copy has the following answers.
+
+- Result entries return `malformed_value` at position 0 without an Execution ID. The reason
+  is `host input <path> <shape>; the Kernel accepts plain data only`. Paths start at
+  `caller`, `approver`, `request`, `report`, `options` or `key`. For example, withdrawal can
+  report `key.effectId`.
+- `visibleExecutions` throws a `TypeError`. `fireTimer` returns `{ result: "unknown", reason:
+  "malformed timer key" }`. `attemptEffect` returns `unknown_effect`. `addPolicyRule` returns
+  `{ accepted: false, code, path }` with the snapshot's code and path.
+
+The two scalar-only entries are outside the generated refusal set. For a Proxy scope,
+`removePolicyRule` returns `invalid_text` at `scope` (`C03-remove-scope-proxy`) and
+`inspectPolicy` throws `RangeError` (`C03-inspect-scope-proxy`). An absent request follows
+the missing-field path. The absent ingress test in `ingress.test.ts` compares `null`
+with an unknown destination and checks `unknown_destination`, position 0 and no Execution ID.
+
+**Later changes to host data.** In addition to the takeover and attribution rows above,
+`OUT-ID-SCOPES` replaces the caller's scopes from the Runtime envelope's Execution ID getter.
+Visibility follows the copy. `OUT-NS-LATE-GETTER` and `OUT-NS-LATE-CLOCK` change the namespace
+during submission. Both hold endings retain the entry namespace. `ATTR-LATE` also checks
+cancellation attribution. The entry guards detect late host reads in cancellation (MF-1a),
+consent (MF-1b), attempt (MF-1c) and withdrawal (MF-1e).
+
+**What is not copied.** Kernel capabilities (`SubmissionGrant`, `DispatchOwner`) are compared by identity.
+The Runtime's Outcome envelope keeps its own capture rules. `dispatch`'s `DispatchOptions` is copied;
+`CoordinatorOptions`, the Driver, the clock, ports and configuration keep correction DEC-8's rule.
+
+**No catch-all.** Only the policy-rule snapshot has a `try`. A descriptor query that throws escapes the
+other entries before any state is read. `inspect` shows it: a module namespace whose exported binding is
+still uninitialized throws its `ReferenceError` (`R2-inspect-tdz`). The other entries share it by structure,
+since R2 makes the copy their first statement, outside any `try`. The snapshot alone keeps a contained
+failure: for the same namespace `addPolicyRule` answers `unsupported_form` at `""` (`R2-rule-tdz`). Such an
+object is outside the guarantee (017 L-60).
+
+**Static rules.** `checkEntryCopies` in `zone-analysis.ts` (run by `host-input-guard.test.ts`) holds these
+rules over the entry table of `host-input-entries.ts`:
+- R1: each host parameter is referenced exactly once in the entry body, as the copier's argument.
+- R2: the copier call comes first and, where applicable, its refusal return comes second.
+- R2b: the parameters are simple identifiers that equal the table row.
+- R3: a host type is a parameter type only on a table entry, in `host-input.ts`, or on `mayReachScope`.
+- R3b: each private consumer in the handoff table declares its copied type exactly.
+- R4: outside `host-input.ts` there is no assertion to a copied type and no spread of a copied value.
+- R5: only `effect-mode.ts` calls `effectModeAccess()`.
+
+The claim covers only the declared entries and types (017 L-11). A copier call counts only when its
+callee resolves, through an import alias, to that copier exported by `host-input.ts`.
+The negative fixtures in `host-input-fixtures.ts` name the rules they must trigger.
+The legal copy read (MF-1d) and import alias (MF-9a) trigger none.
+`types/host-input-copies.ts` declares a brandless twin of every copied
+type, and the guard deletes the brand to show that each twin is refused by the brand alone.
+`host-input-entries.test.ts` compares the table with the runtime surface by reflection.
+
+**Evidence.** The 73 rows of `host-input-cases.json` cover HI-3, the design-check examples,
+actor types and namespace cases. Admission tests include `PG-SHAPE.accounts-inherited`.
+Four fault-sweep scenarios declare `copyRefused` with the expected reason, one per swept
+control. `host-input-schema.test.ts` exercises 17 entries at one ordinary state.
+
+- Adverse cases compare the complete entry answer and, for copy refusals, the direct refusal.
+  Five cases per rule list (`accounts`, `revisions`) check the facade's `invalid_list` and path
+  without comparing a direct refusal. The test checks zero input getter, setter and trap calls,
+  and zero calls to the six counted methods on the Driver, clock, contract port and adapter.
+  `Required` checks method presence. It cannot check counter increments or member lookups.
+- Each case compares both Execution views, the visible list, pending timers, both Effect views,
+  pending Effects, both policy views and the owner's answer for a missing Effect. The next
+  claim checks the epoch across the run. In `submitOutcome` the refusal return immediately
+  precedes the success path's actor extraction and first envelope observation. The test
+  installs getters for all eight envelope members over a Proxy prototype. A descriptor query
+  on the envelope itself can escape those counters.
+- Fresh-state twins compare all-own holders and dense **actor** lists over Proxy prototypes
+  with the plain answer (`C01-caller-proxy-prototype-all-own`, `C01-dense-proxy-prototype-list`).
+  Dense policy lists have no such comparison. Scalar and byte Proxy twins require copy success,
+  no `host input ` reason prefix and zero observed input calls.
+- The binding compares schema parameter names and order with the entry table. For a full
+  plain sample it compares enumerable own string keys on records and classifies positions
+  as scalars, arrays, byte wrappers or nested records. It checks record and outer byte-wrapper
+  freezes. It omits hidden keys, symbols, member order, list optionality and record gates.
+- In [the registry](../../tests/fixtures/packet-tools/mutations.json), `host-input.wrong-channel`
+  changes one refusal answer per shaped entry. `host-input.claim-controls` samples Driver safety
+  and cancellation calls, envelope reads of `executionId` and `emissions`, owner and visible state
+  changes, rule list kinds, holder and list shapes, scalar rejection, nested member drift and
+  the outer byte-wrapper freeze. No edit injects a clock, contract or adapter call.
+
+`host-input-reads.test.ts` counts descriptor queries on marked inputs.
+The old→new map of changed tests is `packages/kernel/tests/host-input-map.json`; its `choice01` inventory lists each
+observable change of owner choice 01 with its base answer and the row or test that pins it. Two ablations,
+ABL-B15 and ABL-B16, are retired as equivalent, because each moved a read that is now a read of the copy;
+R1 fixtures MF-1e and MF-1b catch them. Limits: [017](017-known-limitations.md) (interceptor-backed
+objects, the caller handle, callbacks that run host code, and L-09).
 
 ## 1. Execution and Harness
 

@@ -58,28 +58,26 @@ function assertPayloadProxyRefused(
 }
 
 /**
- * Input content whose own `payload` field is an accessor: its first read runs `effect`, and every read
- * answers `payload`.
+ * Input content with a plain `payload`, and the pollution `effect` that each converted case installs.
  *
- * K1.1-correction-03: this is where a converted case's same-tick side effect now comes from. Capture
- * refuses a payload Proxy before any trap, but request envelopes stay under the envelope rule, which
- * allows an own accessor (owner design check Q7). Creation observes this field inside the boundary call,
- * before the payload root is captured and serialized and before anything is committed, so the effect
- * is live for every step a payload trap used to reach.
+ * HOST-INPUT-01 (design 01 §4): this helper used to give the content an own `payload` accessor whose first
+ * read ran `effect` inside the boundary call. The entry copy now refuses that accessor before it runs (the
+ * refusal row is "HOST-INPUT-01: a payload getter is refused before it runs" in this file). The plain twin
+ * keeps each case's assertions: `effect` runs once when the case evaluates `content` as the call's argument,
+ * that is inside the case's `try` and immediately before entry, so the pollution is live across the whole
+ * call, and `reads()` counts that one installation.
  */
-function payloadGetterInput(kind: string, payload: unknown, effect: () => void): { content: { kind: string; payload: BoundaryValue }; reads: () => number } {
+function payloadGetterInput(kind: string, payload: unknown, effect: () => void): { readonly content: { kind: string; payload: BoundaryValue }; reads: () => number } {
   let reads = 0;
-  const content: Record<string, unknown> = { kind };
-  Object.defineProperty(content, "payload", {
-    get(): unknown {
+  const content = { kind, payload: payload as BoundaryValue };
+  return {
+    get content() {
       reads += 1;
       if (reads === 1) effect();
-      return payload;
+      return content;
     },
-    enumerable: true,
-    configurable: true,
-  });
-  return { content: content as unknown as { kind: string; payload: BoundaryValue }, reads: () => reads };
+    reads: () => reads,
+  };
 }
 
 /**
@@ -474,7 +472,7 @@ describe("K1.1-C1 the key is scoped, and the scope comes from authentication", (
     } finally {
       Object.keys = realKeys;
     }
-    assert.equal(input.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(input.reads(), 1, "the pollution was installed once, immediately before entry");
     assert.equal(replacedAcross, true, "the replacement was live across the boundary call");
     assert.equal(created!.replayed, false);
     const view = accepted(kernel.inspect(author, created!.executionId));
@@ -546,7 +544,7 @@ describe("K1.1-C1 the key is scoped, and the scope comes from authentication", (
     } finally {
       (Map.prototype as unknown as Record<string, unknown>).set = realSet;
     }
-    assert.equal(input.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(input.reads(), 1, "the pollution was installed once, immediately before entry");
     assert.equal(created!.replayed, false);
     // The receipt must have a retained decision behind it: exact replay returns the same
     // Execution (a dropped commit would mint a second Execution here), and inspection shows it.
@@ -700,12 +698,12 @@ describe("K11-R6-VAL-04 the one observed value is what creation binds, retains a
     let created: { executionId: string; initialEventId: string; replayed: boolean; receipt: { token: string } };
     try {
       created = accepted(kernel.createExecution(author, createRequest({ creationKey: "indexed-accessor", initialInput: input.content })));
-      assert.ok(trap !== undefined, "the envelope observation really installed the accessor");
+      assert.ok(trap !== undefined, "the pre-entry install really installed the accessor");
       assert.equal(inheritedIndexIsLive(1), true, "and it was live across the creation call");
     } finally {
       trap?.restore();
     }
-    assert.equal(input.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(input.reads(), 1, "the pollution was installed once, immediately before entry");
 
     assert.equal(created!.replayed, false);
     const view = accepted(kernel.inspect(author, created!.executionId));
@@ -839,7 +837,7 @@ describe("K11-R7-STATE-03 creation under inherited descriptor-field pollution", 
     }
     assert.equal(escaped, null, "no ambient exception escaped the creation call");
     // Not vacuous: the observation really ran and conversion really was hostile for the call.
-    assert.equal(input.reads(), 1, "the payload field was observed once, inside the call");
+    assert.equal(input.reads(), 1, "the pollution was installed once, immediately before entry");
     assert.equal(seen.hostile, true, "descriptor conversion threw for the whole creation call");
 
     assert.equal(created!.replayed, false);
@@ -991,9 +989,9 @@ describe("K11-R16-ID-01 malformed identity diagnostics never throw on caller-own
     const kernel = coordinator();
     const author = caller("app-a", "tenant-a");
 
+    // HOST-INPUT-01 (design 01 §4): a revoked request is a Proxy, refused by the entry copy.
     const revoked = refused(kernel.createExecution(author, revokedProxy() as never));
-    assert.equal(revoked.classification, "malformed_value");
-    assert.match(revoked.reason, /scope unstable_representation/);
+    assert.deepEqual(revoked, { classification: "malformed_value", reason: "host input request is a Proxy; the Kernel accepts plain data only", position: 0, executionId: null });
 
     const missing = refused(kernel.createExecution(author, null as never));
     assert.equal(missing.classification, "malformed_value");
@@ -1014,11 +1012,8 @@ describe("K11-R16-ID-01 malformed identity diagnostics never throw on caller-own
     const kernel = coordinator();
     const author = caller("app-a", "tenant-a");
     const refusal = refused(kernel.createExecution(author, createRequest({ initialInput: revokedProxy() as never })));
-    assert.equal(refusal.classification, "malformed_value");
-    // Each field read throws on the revoked envelope; every failure is located under initialInput.
-    assert.match(refusal.reason, /initialInput/);
-    assert.match(refusal.reason, /unstable_representation/);
-    assert.doesNotMatch(refusal.reason, /TypeError|IsArray/);
+    // HOST-INPUT-01 (design 01 §4): the revoked envelope is a Proxy, refused at its located path by the copy.
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input request.initialInput is a Proxy; the Kernel accepts plain data only", position: 0, executionId: null });
     assert.deepEqual(kernel.visibleExecutions(author), []);
   });
 });
@@ -1091,6 +1086,7 @@ describe("K11-R16-ID-01 (R3) ambient prototype state cannot answer missing envel
       clearProtoFields(injected);
     }
 
+    // HOST-INPUT-01 (design 01 §4): the request getter is refused before it runs (the refusal row) ...
     let installed = false;
     const request = createRequest({ initialInput: {} as never }) as unknown as Record<string, unknown>;
     Object.defineProperty(request, "authorityContext", {
@@ -1105,8 +1101,17 @@ describe("K11-R16-ID-01 (R3) ambient prototype state cannot answer missing envel
       configurable: true,
     });
     try {
-      const refusal = refused(kernel.createExecution(author, request as never));
-      assert.equal(installed, true, "the getter ran, so this is not a vacuous pass");
+      assert.deepEqual(refused(kernel.createExecution(author, request as never)), { classification: "malformed_value", reason: "host input request.authorityContext is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+      assert.equal(installed, false, "the getter never ran");
+    } finally {
+      clearProtoFields(injected);
+    }
+    // ... and the plain twin installs the same ambient state immediately before entry.
+    try {
+      setProtoFields(injected);
+      installed = true;
+      const refusal = refused(kernel.createExecution(author, createRequest({ initialInput: {} as never })));
+      assert.equal(installed, true, "the ambient state was installed, so this is not a vacuous pass");
       assert.equal(refusal.classification, "malformed_value");
       assert.match(refusal.reason, /initialInput\.kind unsupported_form/, "the own-missing kind is refused");
       assert.equal(
@@ -1121,13 +1126,34 @@ describe("K11-R16-ID-01 (R3) ambient prototype state cannot answer missing envel
     }
   });
 
-  test("a field carried only by inheritance reads as missing", () => {
+  test("a field carried only by inheritance is refused as inherited (HOST-INPUT-01; was: reads as missing)", () => {
     const kernel = coordinator();
     const author = caller("app-a", "tenant-a");
     const inherited = Object.create(createRequest());
     const refusal = refused(kernel.createExecution(author, inherited as never));
-    assert.equal(refusal.classification, "malformed_value");
-    assert.match(refusal.reason, /scope unsupported_form/);
+    // The first declared member of the request is creationKey (design 01 §8.2).
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input request.creationKey is inherited; the Kernel accepts plain data only", position: 0, executionId: null });
     assert.deepEqual(kernel.visibleExecutions(author), []);
+  });
+});
+
+describe("HOST-INPUT-01 (design 01 §4): the converted payload getters", () => {
+  test("HOST-INPUT-01: a payload getter is refused before it runs", () => {
+    const kernel = coordinator();
+    const who = caller("app-a", "tenant-a");
+    let reads = 0;
+    const content: Record<string, unknown> = { kind: "k" };
+    Object.defineProperty(content, "payload", {
+      get(): unknown {
+        reads += 1;
+        throw new Error("the payload getter must not run");
+      },
+      enumerable: true,
+      configurable: true,
+    });
+    const refusal = refused(kernel.createExecution(who, createRequest({ initialInput: content as never })));
+    assert.deepEqual(refusal, { classification: "malformed_value", reason: "host input request.initialInput.payload is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+    assert.equal(reads, 0);
+    assert.deepEqual(kernel.visibleExecutions(who), []);
   });
 });

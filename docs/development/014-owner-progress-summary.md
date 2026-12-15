@@ -1,12 +1,13 @@
 # Owner progress summary
 
-Checked 2026-12-13 against remote main `d4eabf783a09359fa159651814d720ab3c3904f7`.
-[PR #83](work/K2.2/integration-02.md) integrated K2.2b with the same tree as cleanup head
-`9f630d851bc7db9c9df2909ed2059740ec8677c7` over base `b251dfeac82863c7dba640b1aa0d8fa955755630`.
-[Independent review](work/K2.2/review-b-03.md)
-`4ec8d49738db9540bf3d824d6e7f896900651d94` accepts H3 `545575331a61b97aca08a4c3aa6231aa12904550`
-over payload C3 `c430333028732c2a11ff0f1ee076de0a8686e21a`. The [ledger](007-work-packets.md)
-records that decision at `9147bcd586dba6855beba70403eb473d98ce2d77`.
+Checked 2026-12-14 against remote main `a710f9c7b8f61ed6b4af31a639f1cdadc0460f78` (PR #85, which
+merged [HOST-INPUT-01 release 01](work/HOST-INPUT-01/release-01.md) after
+[PR #83](work/K2.2/integration-02.md) integrated K2.2b and PR #84 recorded its receipt).
+[Independent review 04](work/HOST-INPUT-01/review-04.md)
+`39e176b489a5eb379567d5fdc6996e0dab686dfa` accepts H4 `3297b686f5934d0d52e46e30e2b2072c9f77ae4d`
+over payload C4 `09bab95d2b3e3b005b0f9fab2b17f876113c062e`. The [ledger](007-work-packets.md)
+records that decision at A `deb26ce1fca90dd4a4d8311c8be537575ada2069`; integration awaits the
+owner’s manual merge.
 The [benchmark ledger](https://github.com/ArrokothI/benchmark/blob/7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed/docs/development/007-evidence-packets.md)
 was checked at its remote main `7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed`.
 
@@ -25,7 +26,7 @@ was checked at its remote main `7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed`.
 | TOOLS-02 | Independently accepted and integrated (released 2026-10-23, [release 01](work/TOOLS-02/release-01.md), scope B). Range 1 (T2-1, T2-2) is accepted at H `34ab91a5de23beb4997cdd2ae209a3b67aac50a0` and integrated at `4015599e` (PR #59). Ranges 2–4 (T2-3 to T2-5) are accepted at H2 `0c2573eb61b399508df49d9dad16c732d7e1fd3b` and integrated at `3475d5d6` (PR #64). This meets K1.4's TOOLS-02 prerequisite |
 | TOOLS-02A | Independently accepted and integrated (PR #51). The composed verify passes in a clean checkout and runs in the [Packet verify](../../.github/workflows/packet-verify.yml) CI workflow |
 | K1.1-correction-03 | Independently accepted at H `4b121d7b`; integrated at `b976f3a3` (PR #48) |
-| Known limitations | [017](017-known-limitations.md) covers L-01–L-58. K2.2b revises the internal Effect limits L-46, L-48 and L-49 and adds L-53–L-58 for policy, dispatch, consent, trusted host access and cost. |
+| Known limitations | [017](017-known-limitations.md) covers L-01–L-61. HOST-INPUT-01 revises L-09, L-11, L-53 and L-58 and adds L-59–L-61 for the deferred caller handle, interceptor-backed objects and throwing descriptors, and remaining callbacks and ports. |
 | K1.3 | Independently accepted at H `47c0b7f1`; cleanup complete; integrated at `71f9b048` (PR #62); owner closure pending |
 | K1.4 | Independently accepted at H `e307943d` (K14-1 to K14-6); its round 6 documentation correction is accepted at H `64c505bf` (review 06). Integrated at `eb8472e5` (PR #67; [receipt](work/K1.4/integration-01.md)); owner closure not recorded |
 | K1.4-candidate | Independently accepted at H `a734d03a` (review 04). Integrated at `e0064da4` (PR #71; [receipt](work/K1.4-candidate/integration-01.md)); owner closure not recorded. The real-Kernel candidate captured by the benchmark's accepted E1 |
@@ -33,7 +34,7 @@ was checked at its remote main `7f6df7ba1492cde2b8df5a9ad98b52bfc68175ed`.
 | K2.1 | [Accepted](work/K2.1/review-01.md) at H `67f4be7d`, [cleanup complete](work/K2.1/cleanup-01.md) and [integrated](work/K2.1/integration-01.md) at `fc845a3d` (PR #77). Owner closure remains unrecorded. |
 | K2.2a | [Operation contract accepted](work/K2.2/review-a-02.md) at H2 `5c038a6e`, [cleanup complete](work/K2.2/cleanup-01.md) and [integrated](work/K2.2/integration-01.md) at `7ccf588b` (PR #80). Owner closure remains unrecorded. |
 | K2.2b | [Authority and admission accepted](work/K2.2/review-b-03.md) at H3 `54557533`. [Cleanup complete](work/K2.2/cleanup-02.md). [Integrated](work/K2.2/integration-02.md) at `d4eabf78` (PR #83). Owner closure remains unrecorded. `next_release: none`. |
-| HOST-INPUT-01 | [Released](work/HOST-INPUT-01/release-01.md) 2026-12-13; not started. Precedes K2.3 |
+| HOST-INPUT-01 | [Accepted](work/HOST-INPUT-01/review-04.md) at H4 `3297b686`; [cleanup complete](work/HOST-INPUT-01/cleanup-01.md); integration pending owner manual merge. `next_release: none`. Precedes K2.3 |
 | K1 / E1 | K1 is owner-closed. The K1 matrix had 12 passes, zero invariant violations and three declared exclusions recorded as REFUSED. K2.4 retains those schedules for K2/E2. |
 
 ## What has been achieved
@@ -45,6 +46,37 @@ K1.0 and the earlier K1.1 work are accepted, integrated and owner-closed. Waits 
 are now accepted and integrated in K1.3; mediated Effects remain K2’s. Since K1.4, the supported application SDK
 on main drives the Kernel, and the legacy runtime runs behind one Execution Driver (below).
 [002](002-implemented-kernel-baseline.md) describes the implemented surface.
+
+**Plain-data host inputs copied once at entry.** HOST-INPUT-01 answered whether the Kernel can stop
+caller and request objects from running host code or changing mid-decision without altering
+plain-data behavior. On the accepted branch, every public entry of `ExecutionCoordinator` and of
+the Effect-mode facade that takes host inputs (19 of 22 entries: 17 with refusal channels and 2
+scalar-only) copies them once as its first statement into frozen, branded Kernel-owned values before
+reading state or deciding, and private code accepts only those copies. Plain own-data literals and
+constructor-assigned class instances are accepted; accessors, inherited declared members, Proxy
+holders, reached Proxy prototypes, and malformed or ill-typed caller or approver fields are refused
+in the entry’s existing channel with zero getter or trap calls and no recorded state. Policy-rule
+snapshotting also closes the inherited-`accounts` defect from accepted K2.2b. Structural static
+rules (`checkEntryCopies`, R1–R5), reflection checks, schema-generated refusal tests, read-count
+tests and mutation controls guard the boundary.
+
+The lesson is to state each rule once in [002](002-implemented-kernel-baseline.md#host-inputs-host-input-01)
+and link to it from comments and records. Duplicating detailed refusal and coverage descriptions
+across multiple files invited wording drift even when production behavior held.
+
+Status: independently [accepted](work/HOST-INPUT-01/review-04.md) at H4 `3297b686`,
+[cleanup](work/HOST-INPUT-01/cleanup-01.md) complete, and
+[Packet verify](https://github.com/ArrokothI/arrokothi/actions/runs/49410160195) passed 24 of 24
+checks at C4; integration awaits the owner’s manual merge (`next_release: none`). Limits: the
+no-host-code guarantee covers ordinary objects and detectable Proxies only — interceptor-backed
+objects and throwing descriptors stay outside it ([017](017-known-limitations.md) L-60). A
+verifiable Kernel-issued caller handle is deferred until callers cross a process boundary (L-59).
+Driver callbacks, the clock, the contract port and the adapter still run host code mid-operation
+under their existing revalidation guards (L-61), and Runtime Outcome envelopes and SDK wrapper
+envelopes keep the envelope rule (L-09). The static checks are bounded syntactic guards (L-11), the
+generated refusal tests run at one ordinary state with the probe limits recorded in
+[report 04](work/HOST-INPUT-01/implementation-04.md), and the packet establishes no K2.3 settlement,
+public Effect exposure, isolation or benchmark result.
 
 **Who can send an accepted request?** K2.2b answers this for the Kernel’s internal Effect mode.
 On main, the Kernel has replaced the test hook with real admission. It checks the
@@ -511,15 +543,11 @@ obligations. The plan is accepted, integrated and owner-closed; it implements no
 
 ## The next few steps
 
-The owner can now discuss the integrated admission rules and the remaining host input risk.
-Separate owner closure remains unrecorded for K2.1, K2.2a and K2.2b.
+The owner can now manually merge HOST-INPUT-01 on GitHub, verify the integration receipt, and
+discuss the result. Separate owner closure remains unrecorded for K2.1, K2.2a and K2.2b.
 
-HOST-INPUT-01 is [released](work/HOST-INPUT-01/release-01.md) and not started. Every public
-Kernel entry will copy its host inputs, caller and request, once at entry and accept plain data
-only: an accessor, an inherited member or a Proxy is refused before any host code runs. This removes
-reentry through a control's own inputs on every path and closes the static check’s gap for required
-host members. A Kernel-issued caller handle is deferred until callers cross a process boundary.
-K2.3, which covers settlement, uncertainty and completion, follows it and remains unreleased.
+K2.3, which covers settlement, uncertainty and completion, follows HOST-INPUT-01 and remains
+unreleased (`next_release: none`).
 
 The benchmark has closed E1’s K1 work. Its K2 and K4 extensions remain open and E2 is planned.
 The three excluded schedules and D01-CHK-04 remain with K2.4. K2 stays open.

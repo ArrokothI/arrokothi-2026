@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ExecutionCoordinator as CoreCoordinator, type CreateExecutionRequest, type SubmitInputRequest } from "../src/index.ts";
 import { explainDiagnosticIssues } from "../src/envelope.ts";
+import { mayReachScope } from "../src/identity.ts";
 import { ExecutionCoordinator, accepted, caller, createRequest, outcomeFor, recordingDriver, refused } from "./harness.ts";
 import { assertOnlyRefusal } from "./refusal-diagnostics-fixture.ts";
 
@@ -20,14 +21,19 @@ test("listing scans equal scope positions for early, late and absent matches", (
   const kernel = new ExecutionCoordinator({ driver: recordingDriver() });
   const visible = ["first", "second"].map(creationKey => accepted(kernel.createExecution(caller("owner"), createRequest({ creationKey }))).executionId);
   accepted(kernel.createExecution(caller("hidden", "tenant-b"), createRequest({ scope: "tenant-b" })));
+  // HOST-INPUT-01 (design 01 §4): a Proxy scopes list is refused at entry with no read; the listing scans the
+  // frozen copy with `reachesScope` once per record (receipts.test.ts's structural test), so the positions
+  // are counted through the same public scan, once per record of the three.
   const scans = [["tenant-a", "x", "y"], ["x", "y", "tenant-a"], ["x", "y", "z"]].map((values, index) => {
+    assert.deepEqual(kernel.visibleExecutions({ namespace: "reader", scopes: values }), index < 2 ? visible : []);
     const reads: string[] = [];
     const scopes = new Proxy(values, { get(target, key, receiver) {
       if (typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key)) reads.push(key);
       return Reflect.get(target, key, receiver);
     } });
-    const listed = kernel.visibleExecutions({ namespace: "reader", scopes });
-    assert.deepEqual(listed, index < 2 ? visible : []);
+    assert.throws(() => kernel.visibleExecutions({ namespace: "reader", scopes }), { name: "TypeError", message: "host input caller.scopes is a Proxy; the Kernel accepts plain data only" });
+    assert.deepEqual(reads, []);
+    for (const scope of ["tenant-a", "tenant-a", "tenant-b"]) mayReachScope({ namespace: "reader", scopes }, scope);
     return reads;
   });
   assert.deepEqual(scans[0], ["0", "1", "2", "0", "1", "2", "0", "1", "2"]);
@@ -121,7 +127,9 @@ for (const safe of ["absent", "false"] as const) {
   });
 }
 
-test("creation and ingress retain each shifting envelope getter's first observation", () => {
+// HOST-INPUT-01 (design 01 §4): the shifting getters are refused at entry before any runs (refusal rows),
+// and the plain requests keep the retention oracle; the one observation per member is now the copy's.
+test("creation and ingress refuse shifting envelope getters at entry; plain requests are retained exactly", () => {
   const kernel = new CoreCoordinator({ driver: recordingDriver() }), who = caller("first-observation");
   const bytes = (text: string) => new TextEncoder().encode(text);
   const reads: Record<string, number> = {};
@@ -135,19 +143,20 @@ test("creation and ingress retain each shifting envelope getter's first observat
   const initialInput = { kind: "first-kind", subscriptionClass: "first-subscription", payload: bytes('{"first":1}') };
   const first: CreateExecutionRequest = { creationKey: "first-key", scope: "tenant-a", definitionRevision: "first-definition", runtimeContractRevision: "first-runtime", progressCodec: "first-codec", authorityContext: bytes('{"tenant":"first"}'), initialInput };
   const observed = shifting({ ...first, initialInput: shifting(initialInput, "initial") }, "create");
-  const created = accepted(kernel.createExecution(who, observed));
+  assert.deepEqual(refused(kernel.createExecution(who, observed)), { classification: "malformed_value", reason: "host input request.creationKey is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+  const created = accepted(kernel.createExecution(who, first));
   const view = accepted(kernel.inspect(who, created.executionId));
   assert.deepEqual([view.creationKey, view.scope, view.definitionRevision, view.runtimeContractRevision, view.progressCodec], ["first-key", "tenant-a", "first-definition", "first-runtime", "first-codec"]);
   assert.deepEqual(view.authorityContext, { tenant: "first" });
   assert.deepEqual([view.mailbox[0]!.kind, view.mailbox[0]!.subscriptionClass, view.mailbox[0]!.payload], ["first-kind", "first-subscription", { first: 1 }]);
   assert.equal(accepted(kernel.createExecution(who, first)).replayed, true);
   const input: SubmitInputRequest = { destination: created.executionId, requestKey: "first-input", kind: "input-kind", subscriptionClass: "input-subscription", payload: bytes('{"first":2}') };
-  const submitted = accepted(kernel.submitInput(who, shifting(input, "input")));
+  assert.deepEqual(refused(kernel.submitInput(who, shifting(input, "input"))), { classification: "malformed_value", reason: "host input request.destination is an accessor; the Kernel accepts plain data only", position: 0, executionId: null });
+  const submitted = accepted(kernel.submitInput(who, input));
   assert.equal(accepted(kernel.submitInput(who, input)).replayed, true);
+  assert.deepEqual(reads, {}, "no shifting getter ran");
   assert.equal(accepted(kernel.inspect(who, created.executionId)).mailbox.length, 2);
   const last = accepted(kernel.inspect(who, created.executionId)).mailbox[1]!;
   assert.deepEqual([last.kind, last.subscriptionClass, last.payload], ["input-kind", "input-subscription", { first: 2 }]);
   assert.equal(last.eventId, submitted.eventId);
-  assert.deepEqual(Object.keys(reads).sort(), [...Object.keys(first).map(key => `create.${key}`), ...Object.keys(initialInput).map(key => `initial.${key}`), ...Object.keys(input).map(key => `input.${key}`)].sort());
-  assert.ok(Object.values(reads).every(count => count === 1), JSON.stringify(reads));
 });
